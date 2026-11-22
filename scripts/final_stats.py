@@ -4,7 +4,7 @@
 Ground truth is re-derived from each run's chromosome with the current
 evaluator (capacity soft, singleton compactness). comp15 is a duplicate of
 comp03 and is excluded from all inferential tests; it remains in descriptive
-tables only when requested.
+tables for completeness.
 
 Outputs a Markdown report and a JSON payload.
 """
@@ -15,23 +15,37 @@ import argparse
 import glob
 import json
 import math
-from collections import defaultdict
 from pathlib import Path
+import sys
 
 import numpy as np
 import pandas as pd
-from scipy.stats import chi2, friedmanchisquare, wilcoxon
+from scipy.stats import friedmanchisquare, wilcoxon
 
 ROOT = Path(__file__).resolve().parents[1]
-import sys
-
 sys.path.insert(0, str(ROOT))
+
 from src.loader import parse_ctt  # noqa: E402
 from src.problem import TimetablingProblem  # noqa: E402
 from src.stats import compute_nemenyi_cd  # noqa: E402
 
-ALGORITHMS = ["Canonical_GA", "Discrete_PSO", "Simulated_Annealing", "GA_ELS", "HAGA"]
+ALGORITHMS = [
+    "Canonical_GA",
+    "Discrete_PSO",
+    "Simulated_Annealing",
+    "Targeted_SA",
+    "Pure_ELS",
+    "GA_ELS",
+    "HAGA",
+]
 DUPLICATE = "comp15"
+KEY_WILCOXON_PAIRS = [
+    ("Pure_ELS", "Simulated_Annealing"),
+    ("Pure_ELS", "GA_ELS"),
+    ("Targeted_SA", "Simulated_Annealing"),
+    ("Targeted_SA", "Pure_ELS"),
+    ("HAGA", "Simulated_Annealing"),
+]
 
 
 def load_instances() -> dict[str, tuple]:
@@ -43,23 +57,36 @@ def load_instances() -> dict[str, tuple]:
     return instances
 
 
-def collect(pattern: str, instances: dict) -> pd.DataFrame:
+def collect(patterns: list[str], instances: dict) -> pd.DataFrame:
+    paths = sorted({
+        Path(match).resolve()
+        for pattern in patterns
+        for match in glob.glob(pattern)
+    })
     rows = []
-    for path in sorted(glob.glob(pattern)):
-        record = json.loads(Path(path).read_text())
+    seen_keys: set[tuple[str, str, int]] = set()
+    for path in paths:
+        record = json.loads(path.read_text())
         summary = record["summary"]
         instance = summary["instance"]
+        algorithm = summary["algorithm"]
+        seed = int(summary["seed"])
+        key = (instance, algorithm, seed)
+        if key in seen_keys:
+            raise ValueError(f"Duplicate run key across input patterns: {key} at {path}")
+        seen_keys.add(key)
         problem = instances[instance][1]
         chromosome = np.array(record["best_chromosome"], dtype=int)
         hcv, scv, fitness = problem.evaluate(chromosome)
         rows.append({
             "instance": instance,
-            "algorithm": summary["algorithm"],
-            "seed": summary["seed"],
+            "algorithm": algorithm,
+            "seed": seed,
             "hcv": hcv,
             "scv": scv,
             "fitness": fitness,
             "feasible": hcv == 0,
+            "runtime_seconds": float(summary.get("runtime_seconds", 0.0)),
         })
     return pd.DataFrame(rows)
 
@@ -83,12 +110,53 @@ def holm(pvalues: list[float]) -> list[float]:
     return adjusted
 
 
+def load_best_known(path: Path) -> dict[str, float]:
+    if not path.is_file():
+        return {}
+    df = pd.read_csv(path)
+    return {str(row["instance"]): float(row["best_known_ub"]) for _, row in df.iterrows()}
+
+
+def paired_wilcoxon_holm(
+    data: pd.DataFrame, unique_instances: list[str], arm_a: str, arm_b: str
+) -> list[dict]:
+    rows = []
+    raw_p = []
+    for instance in unique_instances:
+        block = data[(data.instance == instance) & data.algorithm.isin([arm_a, arm_b])]
+        wide = block.pivot(index="seed", columns="algorithm", values="fitness").dropna()
+        if len(wide) < 5 or arm_a not in wide.columns or arm_b not in wide.columns:
+            continue
+        diffs = wide[arm_a] - wide[arm_b]
+        if bool((diffs == 0).all()):
+            p = 1.0
+        else:
+            try:
+                _, p = wilcoxon(wide[arm_a], wide[arm_b], zero_method="wilcox")
+            except ValueError:
+                continue
+        rows.append({
+            "instance": instance,
+            "p": float(p),
+            "median_diff": float(diffs.median()),
+            "a_better_seeds": int((diffs < 0).sum()),
+            "b_better_seeds": int((diffs > 0).sum()),
+            "n_seeds": int(len(wide)),
+        })
+        raw_p.append(float(p))
+    if raw_p:
+        for row, adj in zip(rows, holm(raw_p)):
+            row["p_holm"] = adj
+    return rows
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--runs",
-        default=str(ROOT / "results" / "batch*/comp*/runs/*/*.json"),
-        help="glob of stored run JSONs",
+        nargs="+",
+        default=[str(ROOT / "results" / "batch*/comp*/runs/*/*.json")],
+        help="glob pattern(s) of stored run JSONs",
     )
     parser.add_argument("--output-dir", type=Path, default=ROOT / "results" / "final-21instances")
     parser.add_argument("--algorithms", nargs="+", default=ALGORITHMS)
@@ -99,6 +167,7 @@ def main() -> int:
     if data.empty:
         raise SystemExit("no runs found")
     algorithms = [a for a in args.algorithms if a in set(data.algorithm)]
+    best_known = load_best_known(ROOT / "results" / "best_known_itc2007.csv")
 
     # Per-instance medians, all instances (descriptive).
     medians = data.groupby(["instance", "algorithm"]).agg(
@@ -107,6 +176,7 @@ def main() -> int:
         hcv_median=("hcv", "median"),
         feasible=("feasible", "sum"),
         runs=("seed", "count"),
+        runtime_median=("runtime_seconds", "median"),
     ).reset_index()
 
     # Inferential set: 20 unique instances.
@@ -119,14 +189,12 @@ def main() -> int:
     n, k = pivot.shape
     mean_ranks = ranks.mean().to_dict()
 
-    # Iman-Davenport (guarded: denominator is zero when ranks are unanimous).
     denominator = n * (k - 1) - chi2_stat
     iman_davenport = None if abs(denominator) < 1e-12 else (n - 1) * chi2_stat / denominator
+    kendall_w = float(chi2_stat / (n * (k - 1))) if n * (k - 1) > 0 else None
 
-    # Nemenyi CD.
     cd = {alpha: compute_nemenyi_cd(k, n, alpha) for alpha in (0.05, 0.10)}
 
-    # Pairwise rank differences.
     pairs = []
     for i, a in enumerate(algorithms):
         for b in algorithms[i + 1:]:
@@ -136,40 +204,47 @@ def main() -> int:
                 "b": b,
                 "rank_diff": round(diff, 3),
                 "significant_05": bool(diff > cd[0.05]),
-            "significant_10": bool(diff > cd[0.10]),
+                "significant_10": bool(diff > cd[0.10]),
             })
 
-    # Per-instance paired Wilcoxon (HAGA vs SA), Holm-corrected.
-    wilcoxon_rows = []
-    if "HAGA" in algorithms and "Simulated_Annealing" in algorithms:
-        raw_p = []
-        for instance in unique:
-            block = data[(data.instance == instance) & data.algorithm.isin(["HAGA", "Simulated_Annealing"])]
-            wide = block.pivot(index="seed", columns="algorithm", values="fitness").dropna()
-            if len(wide) < 5:
-                continue
-            try:
-                stat, p = wilcoxon(wide["HAGA"], wide["Simulated_Annealing"], zero_method="wilcox")
-            except ValueError:
-                continue
-            diff = float((wide["HAGA"] - wide["Simulated_Annealing"]).median())
-            wilcoxon_rows.append({
-                "instance": instance, "p": float(p), "median_diff": diff,
-                "haga_better_seeds": int((wide["HAGA"] < wide["Simulated_Annealing"]).sum()),
-            })
-            raw_p.append(float(p))
-        if raw_p:
-            adjusted = holm(raw_p)
-            for row, adj in zip(wilcoxon_rows, adjusted):
-                row["p_holm"] = adj
+    wilcoxon_pairs: dict[str, list[dict]] = {}
+    for arm_a, arm_b in KEY_WILCOXON_PAIRS:
+        if arm_a in algorithms and arm_b in algorithms:
+            wilcoxon_pairs[f"{arm_a}_vs_{arm_b}"] = paired_wilcoxon_holm(data, unique, arm_a, arm_b)
 
-    # Feasibility with Wilson intervals.
+    # Preserve legacy key for HAGA vs Simulated_Annealing
+    legacy_haga_sa = [
+        {
+            "instance": row["instance"],
+            "p": row["p"],
+            "median_diff": row["median_diff"],
+            "haga_better_seeds": row["a_better_seeds"],
+            "p_holm": row.get("p_holm"),
+        }
+        for row in wilcoxon_pairs.get("HAGA_vs_Simulated_Annealing", [])
+    ]
+
+    # Feasibility, conditional SCV, and best-known gap summaries
     feasibility = []
     for algorithm in algorithms:
         subset = data[data.algorithm == algorithm]
+        feas_sub = subset[subset.feasible]
         x = int(subset.feasible.sum())
         total = len(subset)
         lo, hi = wilson(x, total)
+        pooled_feas_scv = float(feas_sub["scv"].median()) if not feas_sub.empty else None
+        inst_feas_meds = feas_sub.groupby("instance")["scv"].median() if not feas_sub.empty else pd.Series(dtype=float)
+        med_of_inst_scv = float(inst_feas_meds.median()) if not inst_feas_meds.empty else None
+        ratios_all = [
+            float(val) / best_known[inst]
+            for inst, val in inst_feas_meds.items()
+            if inst in best_known and best_known[inst] > 0
+        ]
+        ratios_unique = [
+            float(val) / best_known[inst]
+            for inst, val in inst_feas_meds.items()
+            if inst != DUPLICATE and inst in best_known and best_known[inst] > 0
+        ]
         feasibility.append({
             "algorithm": algorithm,
             "feasible": x,
@@ -177,7 +252,34 @@ def main() -> int:
             "rate": x / total if total else 0.0,
             "ci_low": lo,
             "ci_high": hi,
+            "feasible_scv_median_pooled": pooled_feas_scv,
+            "feasible_scv_median_of_instance_medians": med_of_inst_scv,
+            "median_gap_best_known_all": float(np.median(ratios_all)) if ratios_all else None,
+            "median_gap_best_known_unique": float(np.median(ratios_unique)) if ratios_unique else None,
+            "runtime_median": float(subset["runtime_seconds"].median()),
         })
+
+    # Per-instance feasibility and feasible median SCV matrix (all 21 instances)
+    per_instance = []
+    for instance in sorted(set(data.instance)):
+        row_entry: dict[str, object] = {
+            "instance": instance,
+            "best_known_ub": best_known.get(instance),
+            "arms": {},
+        }
+        arms_dict: dict[str, dict[str, object]] = {}
+        for algorithm in algorithms:
+            sub = data[(data.instance == instance) & (data.algorithm == algorithm)]
+            fsub = sub[sub.feasible]
+            arms_dict[algorithm] = {
+                "feasible": int(sub.feasible.sum()),
+                "runs": int(len(sub)),
+                "feasible_scv_median": float(fsub["scv"].median()) if not fsub.empty else None,
+                "hcv_median": float(sub["hcv"].median()) if not sub.empty else None,
+                "fitness_median": float(sub["fitness"].median()) if not sub.empty else None,
+            }
+        row_entry["arms"] = arms_dict
+        per_instance.append(row_entry)
 
     payload = {
         "runs": int(len(data)),
@@ -186,12 +288,15 @@ def main() -> int:
         "algorithms": algorithms,
         "friedman": {"chi2": float(chi2_stat), "p": float(p_value), "n": n, "k": k},
         "iman_davenport": iman_davenport,
+        "kendall_w": kendall_w,
         "mean_ranks": {a: float(mean_ranks[a]) for a in algorithms},
         "nemenyi_cd_05": cd[0.05],
         "nemenyi_cd_10": cd[0.10],
         "pairwise": pairs,
-        "wilcoxon_haga_vs_sa": wilcoxon_rows,
+        "wilcoxon_haga_vs_sa": legacy_haga_sa,
+        "wilcoxon_pairs": wilcoxon_pairs,
         "feasibility": feasibility,
+        "per_instance": per_instance,
     }
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
@@ -214,6 +319,7 @@ def main() -> int:
         "",
         f"Friedman chi2 = {chi2_stat:.4f}, p = {p_value:.3e}, df = {k - 1}",
         f"Iman-Davenport F = {iman_davenport if iman_davenport is None else round(iman_davenport, 4)}",
+        f"Kendall's W = {kendall_w if kendall_w is None else round(kendall_w, 4)}",
         f"Nemenyi CD (alpha=0.05) = {cd[0.05]:.4f}",
         f"Nemenyi CD (alpha=0.10) = {cd[0.10]:.4f}",
         "",
@@ -228,22 +334,58 @@ def main() -> int:
             f"{'yes' if row['significant_05'] else 'no'} | "
             f"{'yes' if row['significant_10'] else 'no'} |"
         )
-    lines += ["", "## Feasibility", "", "| Algorithm | Feasible | Runs | Rate | 95% Wilson |", "|---|---|---|---|---|"]
+    lines += [
+        "",
+        "## Feasibility, Conditional SCV & Best-Known Gap",
+        "",
+        "| Algorithm | Feasible | Runs | Rate | 95% Wilson | Feasible SCV (pooled) | Feasible SCV (inst med) | Gap to BK (all / unique) | Median time |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ]
     for row in feasibility:
+        scv_p = f"{row['feasible_scv_median_pooled']:.1f}" if row["feasible_scv_median_pooled"] is not None else "--"
+        scv_i = f"{row['feasible_scv_median_of_instance_medians']:.1f}" if row["feasible_scv_median_of_instance_medians"] is not None else "--"
+        g_all = f"{row['median_gap_best_known_all']:.1f}x" if row["median_gap_best_known_all"] is not None else "--"
+        g_uni = f"{row['median_gap_best_known_unique']:.1f}x" if row["median_gap_best_known_unique"] is not None else "--"
         lines.append(
             f"| {row['algorithm']} | {row['feasible']} | {row['runs']} | {100*row['rate']:.1f}% | "
-            f"[{100*row['ci_low']:.1f}, {100*row['ci_high']:.1f}] |"
+            f"[{100*row['ci_low']:.1f}, {100*row['ci_high']:.1f}] | {scv_p} | {scv_i} | {g_all} / {g_uni} | {row['runtime_median']:.1f} s |"
         )
-    if wilcoxon_rows:
-        lines += ["", "## HAGA vs SA, per-instance paired Wilcoxon on fitness (Holm)", "",
-                  "| Instance | Median Δ fitness | HAGA better | p | p_Holm |", "|---|---|---|---|---|"]
-        for row in wilcoxon_rows:
+
+    for pair_key, wrows in wilcoxon_pairs.items():
+        arm_a, arm_b = pair_key.split("_vs_", 1)
+        lines += [
+            "",
+            f"## {arm_a} vs {arm_b}, per-instance paired Wilcoxon on fitness (Holm)",
+            "",
+            f"| Instance | Median Δ fitness | {arm_a} better | p | p_Holm |",
+            "|---|---|---|---|---|",
+        ]
+        for row in wrows:
             lines.append(
-                f"| {row['instance']} | {row['median_diff']:.1f} | {row.get('haga_better_seeds', 0)}/30 | "
+                f"| {row['instance']} | {row['median_diff']:.1f} | {row['a_better_seeds']}/{row['n_seeds']} | "
                 f"{row['p']:.3e} | {row.get('p_holm', float('nan')):.3f} |"
             )
-    (args.output_dir / "stats_report.md").write_text("\n".join(lines) + "\n")
 
+    lines += ["", "## Per-instance feasibility and feasible median SCV (21 instances)", ""]
+    header = "| Instance | BK | " + " | ".join(algorithms) + " |"
+    sep = "|---|---|" + "|".join(["---"] * len(algorithms)) + "|"
+    lines += [header, sep]
+    for entry in per_instance:
+        bk_val = entry["best_known_ub"]
+        bk_str = f"{int(bk_val)}" if bk_val is not None else "--"
+        cells = []
+        arms_dict = entry["arms"]
+        assert isinstance(arms_dict, dict)
+        for a in algorithms:
+            info = arms_dict[a]
+            f_cnt, r_cnt = info["feasible"], info["runs"]
+            scv_m = info["feasible_scv_median"]
+            hcv_m = info["hcv_median"]
+            val_str = f"{scv_m:.0f}" if scv_m is not None else f"H={hcv_m:.0f}"
+            cells.append(f"{f_cnt}/{r_cnt} ({val_str})")
+        lines.append(f"| {entry['instance']} | {bk_str} | " + " | ".join(cells) + " |")
+
+    (args.output_dir / "stats_report.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
     return 0
 

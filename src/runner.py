@@ -26,6 +26,7 @@ from src.haga import HAGA
 from src.loader import parse_ctt
 from src.problem import TimetablingProblem
 from src.pso import DiscretePSO
+from src.pure_els import PureELS
 from src.saga import SAGA_Reconstructed
 from src.sa import SimulatedAnnealing
 
@@ -34,6 +35,8 @@ ALGORITHMS = {
     "Canonical_GA": CanonicalGA,
     "Discrete_PSO": DiscretePSO,
     "Simulated_Annealing": SimulatedAnnealing,
+    "Targeted_SA": SimulatedAnnealing,
+    "Pure_ELS": PureELS,
     "HAGA": HAGA,
     "GA_APC": HAGA,
     "GA_ELS": HAGA,
@@ -47,6 +50,16 @@ MODES = {
     "pilot": ["Canonical_GA", "Simulated_Annealing", "GA_ELS", "HAGA"],
     "haga_only": ["HAGA"],
     "main5": ["Canonical_GA", "Discrete_PSO", "Simulated_Annealing", "GA_ELS", "HAGA"],
+    "new2": ["Pure_ELS", "Targeted_SA"],
+    "main7": [
+        "Canonical_GA", "Discrete_PSO", "Simulated_Annealing",
+        "Targeted_SA", "Pure_ELS", "GA_ELS", "HAGA",
+    ],
+    "warmstart6": [
+        "Canonical_GA", "Simulated_Annealing",
+        "Targeted_SA", "Pure_ELS", "GA_ELS", "HAGA",
+    ],
+    "scaling4": ["Simulated_Annealing", "Targeted_SA", "Pure_ELS", "GA_ELS"],
     "saga_comparison": ["Canonical_GA", "HAGA", "SAGA_Reconstructed"],
     "full_comparison": ["Canonical_GA", "Discrete_PSO", "Simulated_Annealing", "HAGA", "SAGA_Reconstructed"],
 }
@@ -56,7 +69,7 @@ SUMMARY_COLUMNS = [
 ]
 
 
-def _parameters(name: str, pop_size: int, budget: int) -> dict[str, Any]:
+def _parameters(name: str, pop_size: int, budget: int, init_mode: str = "random") -> dict[str, Any]:
     """Resolve actual constructor defaults; these same values reach the worker."""
     parameters = {
         key: value.default
@@ -68,12 +81,24 @@ def _parameters(name: str, pop_size: int, budget: int) -> dict[str, Any]:
         parameters["pop_size"] = pop_size
     if "swarm_size" in parameters:
         parameters["swarm_size"] = pop_size
+    if "init_mode" in parameters:
+        parameters["init_mode"] = init_mode
+    if "init_pool_size" in parameters:
+        parameters["init_pool_size"] = pop_size
     if name in {"HAGA", "GA_APC", "GA_ELS", "GA_ELS_Random"}:
         parameters["enable_apc"] = name in {"HAGA", "GA_APC"}
         parameters["enable_els"] = name in {"HAGA", "GA_ELS", "GA_ELS_Random"}
         parameters["label"] = name
     if name == "GA_ELS_Random":
         parameters["els_target"] = "random"
+    if name == "Targeted_SA":
+        parameters["neighbor_mode"] = "violations"
+        parameters["label"] = "Targeted_SA"
+    if name == "Simulated_Annealing":
+        parameters["neighbor_mode"] = "random"
+        parameters["label"] = "Simulated_Annealing"
+    if name == "Pure_ELS":
+        parameters["label"] = "Pure_ELS"
     return parameters
 
 
@@ -104,7 +129,8 @@ def _manifest(args: argparse.Namespace, paths: list[Path]) -> dict[str, Any]:
                 for path in paths
             ],
             "algorithms": {
-                name: _parameters(name, args.pop, args.evals) for name in MODES[args.mode]
+                name: _parameters(name, args.pop, args.evals, args.init_mode)
+                for name in MODES[args.mode]
             },
             "seeds": list(range(101, 101 + args.seeds)),
             "max_evals": args.evals,
@@ -269,6 +295,8 @@ def main(argv: list[str] | None = None, *, suite: bool = False) -> int:
     instances.add_argument("--instances", nargs="+", help="CTT paths, in execution order")
     parser.add_argument("--evals", type=int, default=50000)
     parser.add_argument("--pop", type=int, default=50)
+    parser.add_argument("--init-mode", choices=["random", "dsatur"], default="random",
+                        help="Initial solution policy (random or shared DSATUR warm-start)")
     parser.add_argument("--seeds", type=int, default=3, help="Number of seeds starting at 101")
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--output-root", type=Path, default=Path("results"))
@@ -281,6 +309,13 @@ def main(argv: list[str] | None = None, *, suite: bool = False) -> int:
         parser.error("--experiment-id must contain only ASCII letters, digits, underscores or hyphens")
     if args.pop < 3 or args.evals < args.pop or args.seeds < 1 or args.workers < 1:
         parser.error("Require pop >= 3, evals >= pop, seeds >= 1 and workers >= 1")
+    if args.init_mode != "random":
+        unsupported = [
+            name for name in MODES[args.mode]
+            if "init_mode" not in inspect.signature(ALGORITHMS[name]).parameters
+        ]
+        if unsupported:
+            parser.error(f"--init-mode {args.init_mode} is unsupported by arms: {unsupported}")
     default_ids = ([f"comp{i:02d}" for i in range(1, 22)] if args.stage == "main"
                    else ["comp01", "comp07", "comp12"] if suite else ["comp01"])
     requested = args.instances or ([args.instance] if args.instance else

@@ -10,6 +10,7 @@ import time
 from typing import Any
 import numpy as np
 
+from src.constructive import shared_dsatur_pool
 from src.problem import TimetablingProblem
 
 
@@ -21,6 +22,11 @@ class SimulatedAnnealing:
     t_min: float
     cooling_rate: float
     steps_per_temp: int
+    neighbor_mode: str
+    pool_refresh: int
+    init_mode: str
+    init_pool_size: int
+    label: str
     max_evaluations: int
     rng: np.random.Generator
     eval_count: int
@@ -32,15 +38,30 @@ class SimulatedAnnealing:
         t_min: float = 0.001,
         cooling_rate: float = 0.995,
         steps_per_temp: int = 50,
+        neighbor_mode: str = "random",
+        pool_refresh: int = 10,
+        init_mode: str = "random",
+        init_pool_size: int = 50,
+        label: str = "Simulated_Annealing",
         max_evaluations: int = 25000,
         random_seed: int | None = None,
     ):
+        if neighbor_mode not in {"random", "violations"}:
+            raise ValueError("neighbor_mode must be 'random' or 'violations'")
+        if init_mode not in {"random", "dsatur"}:
+            raise ValueError("init_mode must be 'random' or 'dsatur'")
         self.problem = problem
         self.t_init = t_init
         self.t_min = t_min
         self.cooling_rate = cooling_rate
         self.steps_per_temp = steps_per_temp
+        self.neighbor_mode = neighbor_mode
+        self.pool_refresh = pool_refresh
+        self.init_mode = init_mode
+        self.init_pool_size = init_pool_size
+        self.label = label
         self.max_evaluations = max_evaluations
+        self._random_seed = 0 if random_seed is None else int(random_seed)
         self.rng = np.random.default_rng(random_seed)
         self.eval_count = 0
 
@@ -62,16 +83,47 @@ class SimulatedAnnealing:
             neighbor[idx1], neighbor[idx2] = neighbor[idx2], neighbor[idx1]
         return neighbor
 
+    def generate_targeted_neighbor(self, current: np.ndarray, pool: list[int]) -> np.ndarray:
+        """Perturb a lecture from the violation pool using 50/50 swap or reassignment."""
+        target_lec = (
+            int(self.rng.choice(pool))
+            if pool
+            else int(self.rng.integers(0, self.problem.total_lectures))
+        )
+        neighbor = current.copy()
+        if self.rng.random() < 0.5:
+            other = int(self.rng.integers(0, self.problem.total_lectures))
+            neighbor[target_lec], neighbor[other] = neighbor[other], neighbor[target_lec]
+        else:
+            neighbor[target_lec] = int(self.rng.integers(0, self.problem.total_slots))
+        return neighbor
+
     def run(self) -> dict[str, Any]:
         """Execute Simulated Annealing until evaluation quota B_max is exhausted."""
         start_time = time.time()
         self.eval_count = 0
 
-        # Initialize random solution
-        current_state = self.rng.integers(
-            0, self.problem.total_slots, size=self.problem.total_lectures
-        )
-        c_hcv, c_scv, c_fit = self._eval(current_state)
+        if self.init_mode == "dsatur":
+            pool_n = min(self.init_pool_size, self.max_evaluations)
+            init_pool = shared_dsatur_pool(self.problem, self._random_seed, pool_n)
+            best_init = None
+            fit_sum = 0.0
+            for cand in init_pool:
+                h, s, f = self._eval(cand)
+                fit_sum += f
+                if best_init is None or f < best_init[2]:
+                    best_init = (h, s, f, cand)
+            assert best_init is not None
+            c_hcv, c_scv, c_fit, best_init_chrom = best_init
+            current_state = best_init_chrom.copy()
+            init_mean_fit = fit_sum / len(init_pool)
+        else:
+            # Initialize random solution
+            current_state = self.rng.integers(
+                0, self.problem.total_slots, size=self.problem.total_lectures
+            )
+            c_hcv, c_scv, c_fit = self._eval(current_state)
+            init_mean_fit = float(c_fit)
 
         best_state: np.ndarray = current_state.copy()
         best_hcv: int = int(c_hcv)
@@ -84,12 +136,14 @@ class SimulatedAnnealing:
             "best_hcv": best_hcv,
             "best_scv": best_scv,
             "best_fitness": best_fitness,
-            "mean_fitness": float(c_fit),
+            "mean_fitness": float(init_mean_fit),
             "temperature": float(self.t_init),
         }]
 
         t = self.t_init
         iteration = 0
+        step = 0
+        target_pool: list[int] = []
 
         while self.eval_count < self.max_evaluations:
             iteration += 1
@@ -98,7 +152,19 @@ class SimulatedAnnealing:
                 if self.eval_count >= self.max_evaluations:
                     break
 
-                candidate = self.generate_neighbor(current_state)
+                if self.neighbor_mode == "violations":
+                    if step % self.pool_refresh == 0:
+                        conflicted = self.problem.get_conflicted_lectures(current_state)
+                        target_pool = (
+                            conflicted
+                            if conflicted
+                            else self.problem.get_soft_violation_lectures(current_state)
+                        )
+                    candidate = self.generate_targeted_neighbor(current_state, target_pool)
+                else:
+                    candidate = self.generate_neighbor(current_state)
+                step += 1
+
                 h_new, s_new, f_new = self._eval(candidate)
                 delta = f_new - c_fit
 
@@ -138,7 +204,7 @@ class SimulatedAnnealing:
         elapsed = time.time() - start_time
 
         return {
-            "algorithm": "Simulated_Annealing",
+            "algorithm": self.label,
             "best_chromosome": best_state,
             "best_hcv": int(best_hcv),
             "best_scv": int(best_scv),

@@ -11,6 +11,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
+from src.constructive import shared_dsatur_pool
 from src.problem import TimetablingProblem
 
 
@@ -31,6 +32,7 @@ class HAGA:
         els_max_steps: int = 50,
         els_final_share: float = 0.30,
         els_target: str = "violations",
+        init_mode: str = "random",
         label: str = "",
         max_evaluations: int = 25000,
         enable_apc: bool = True,
@@ -52,11 +54,15 @@ class HAGA:
         self.els_final_share = float(np.clip(els_final_share, 0.0, 0.9))
         if els_target not in {"violations", "random"}:
             raise ValueError("els_target must be 'violations' or 'random'")
+        if init_mode not in {"random", "dsatur"}:
+            raise ValueError("init_mode must be 'random' or 'dsatur'")
         self.els_target = els_target
+        self.init_mode = init_mode
         self.label = label
         self.max_evaluations = max_evaluations
         self.enable_apc = enable_apc
         self.enable_els = enable_els
+        self._random_seed = 0 if random_seed is None else int(random_seed)
         self.rng = np.random.default_rng(random_seed)
         self.eval_count = 0
 
@@ -93,11 +99,15 @@ class HAGA:
         return float(pc), float(pm)
 
     def initialize_population(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Initialize random population and evaluate each individual."""
-        pop = self.rng.integers(0, self.problem.total_slots, size=(self.pop_size, self.problem.total_lectures))
-        hcvs = np.zeros(self.pop_size, dtype=np.int32)
-        scvs = np.zeros(self.pop_size, dtype=np.int32)
-        fitnesses = np.zeros(self.pop_size, dtype=np.int32)
+        """Initialize population (random or DSATUR warm-start) and evaluate each individual."""
+        if self.init_mode == "dsatur":
+            pool = shared_dsatur_pool(self.problem, self._random_seed, self.pop_size)
+            pop = np.stack(pool).astype(np.int32, copy=False)
+        else:
+            pop = self.rng.integers(0, self.problem.total_slots, size=(self.pop_size, self.problem.total_lectures))
+        hcvs = np.zeros(self.pop_size, dtype=np.int64)
+        scvs = np.zeros(self.pop_size, dtype=np.int64)
+        fitnesses = np.zeros(self.pop_size, dtype=np.int64)
 
         for i in range(self.pop_size):
             h, s, f = self._eval(pop[i])

@@ -7,6 +7,7 @@ import time
 from typing import Dict, List, Optional, Tuple
 import numpy as np
 
+from src.constructive import shared_dsatur_pool
 from src.problem import TimetablingProblem
 
 
@@ -19,16 +20,21 @@ class CanonicalGA:
         pm: float = 0.05,
         tournament_k: int = 3,
         elitism_k: int = 2,
+        init_mode: str = "random",
         max_evaluations: int = 25000,
         random_seed: Optional[int] = None,
     ):
+        if init_mode not in {"random", "dsatur"}:
+            raise ValueError("init_mode must be 'random' or 'dsatur'")
         self.problem = problem
         self.pop_size = pop_size
         self.pc = pc
         self.pm = pm
         self.tournament_k = tournament_k
         self.elitism_k = elitism_k
+        self.init_mode = init_mode
         self.max_evaluations = max_evaluations
+        self._random_seed = 0 if random_seed is None else int(random_seed)
         self.rng = np.random.default_rng(random_seed)
 
         self.eval_count = 0
@@ -38,11 +44,15 @@ class CanonicalGA:
         return self.problem.evaluate(chromosome)
 
     def initialize_population(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-        """Initialize random population and evaluate each individual."""
-        pop = self.rng.integers(0, self.problem.total_slots, size=(self.pop_size, self.problem.total_lectures))
-        hcvs = np.zeros(self.pop_size, dtype=np.int32)
-        scvs = np.zeros(self.pop_size, dtype=np.int32)
-        fitnesses = np.zeros(self.pop_size, dtype=np.int32)
+        """Initialize population (random or DSATUR warm-start) and evaluate each individual."""
+        if self.init_mode == "dsatur":
+            pool = shared_dsatur_pool(self.problem, self._random_seed, self.pop_size)
+            pop = np.stack(pool).astype(np.int32, copy=False)
+        else:
+            pop = self.rng.integers(0, self.problem.total_slots, size=(self.pop_size, self.problem.total_lectures))
+        hcvs = np.zeros(self.pop_size, dtype=np.int64)
+        scvs = np.zeros(self.pop_size, dtype=np.int64)
+        fitnesses = np.zeros(self.pop_size, dtype=np.int64)
 
         for i in range(self.pop_size):
             h, s, f = self._eval(pop[i])
