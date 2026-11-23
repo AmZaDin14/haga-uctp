@@ -192,13 +192,19 @@ def _plot_distributions(summary: pd.DataFrame, output_dir: Path) -> None:
 
 
 def export_instance(
-    summary: pd.DataFrame, convergence: pd.DataFrame, output_dir: Path,
+    summary: pd.DataFrame,
+    convergence: pd.DataFrame,
+    output_dir: Path,
+    *,
+    export_format: str = "csv",
 ) -> None:
     """Export one instance, with best-so-far histories aligned on common budgets.
 
     A curve is restricted to the common observed range of every included seed;
     missing seed histories are annotated instead of silently changing its cohort.
     """
+    if export_format not in {"csv", "parquet"}:
+        raise ValueError(f"Unsupported export_format: {export_format!r}")
     frame = _summary_frame(summary)
     histories = convergence.copy()
     history_columns = [*_KEYS, "evaluations", "best_fitness"]
@@ -216,8 +222,12 @@ def export_instance(
         raise ValueError("Convergence contains run identities absent from summary")
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(output_dir / "experiment_summary.csv", index=False)
-    histories.to_csv(output_dir / "experiment_convergence.csv", index=False)
+    if export_format == "parquet":
+        frame.to_parquet(output_dir / "experiment_summary.parquet", index=False, compression="zstd")
+        histories.to_parquet(output_dir / "experiment_convergence.parquet", index=False, compression="zstd")
+    else:
+        frame.to_csv(output_dir / "experiment_summary.csv", index=False)
+        histories.to_csv(output_dir / "experiment_convergence.csv", index=False)
     style = ("seaborn-v0_8-whitegrid" if "seaborn-v0_8-whitegrid" in plt.style.available
              else "default")
     with plt.style.context(style):
@@ -282,12 +292,15 @@ def aggregate_results(
     output_dir: Path,
     *,
     inferential: bool = False,
+    export_format: str = "csv",
 ) -> None:
     """Describe the requested grid, optionally testing paired instance medians.
 
     Descriptive exports retain missing cells and enumerate missing runs. Inference
     requires the exact complete grid and finite fitness for every repetition.
     """
+    if export_format not in {"csv", "parquet"}:
+        raise ValueError(f"Unsupported export_format: {export_format!r}")
     for name, identities in (("instances", instance_ids), ("algorithms", algorithm_names),
                              ("seeds", seeds)):
         if len(set(identities)) != len(identities):
@@ -369,9 +382,20 @@ def aggregate_results(
         analysis["notes"].append("Descriptive output only; no inferential claims or p-values.")
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
-    frame.to_csv(output_dir / "experiment_summary.csv", index=False)
-    descriptive.to_csv(output_dir / "per_instance_algorithm_summary.csv", index=False)
-    matrix.to_csv(output_dir / "instance_fitness_medians.csv", index_label="instance")
+    if export_format == "parquet":
+        frame.to_parquet(output_dir / "experiment_summary.parquet", index=False, compression="zstd")
+        descriptive.to_parquet(
+            output_dir / "per_instance_algorithm_summary.parquet", index=False, compression="zstd"
+        )
+        matrix_out = matrix.copy()
+        matrix_out.index.name = "instance"
+        matrix_out.to_parquet(
+            output_dir / "instance_fitness_medians.parquet", index=True, compression="zstd"
+        )
+    else:
+        frame.to_csv(output_dir / "experiment_summary.csv", index=False)
+        descriptive.to_csv(output_dir / "per_instance_algorithm_summary.csv", index=False)
+        matrix.to_csv(output_dir / "instance_fitness_medians.csv", index_label="instance")
     (output_dir / "analysis.json").write_text(
         json.dumps(_json_safe(analysis), indent=2, allow_nan=False) + "\n", encoding="utf-8"
     )

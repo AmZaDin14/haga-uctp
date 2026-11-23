@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import fcntl
+import io
 import json
 import math
 import os
@@ -29,7 +30,13 @@ class ExperimentStore:
         self._root = Path(root)
         self._manifest_bytes = self._json_bytes(manifest)
         self._manifest = json.loads(self._manifest_bytes)
-        self._instances, self._algorithms, self._seeds, self._max_evals = self._validate_manifest()
+        (
+            self._instances,
+            self._algorithms,
+            self._seeds,
+            self._max_evals,
+            self._storage_format,
+        ) = self._validate_manifest()
         self._lock_file: BinaryIO | None = None
 
     def __enter__(self) -> ExperimentStore:
@@ -61,13 +68,18 @@ class ExperimentStore:
         """Return a validated completed run, or None for an absent/invalid cache."""
         self._require_context()
         path = self._run_path(instance, algorithm, seed)
-        try:
-            with path.open("r", encoding="utf-8") as source:
-                record = json.load(source)
-        except FileNotFoundError:
-            return None
-        except (ValueError, RecursionError):
-            return None
+        if self._storage_format == "parquet":
+            record = self._read_parquet_record(path)
+            if record is None:
+                return None
+        else:
+            try:
+                with path.open("r", encoding="utf-8") as source:
+                    record = json.load(source)
+            except FileNotFoundError:
+                return None
+            except (ValueError, RecursionError):
+                return None
         try:
             self._validate_record(record, (instance, algorithm, seed))
         except (ValueError, RecursionError):
@@ -81,7 +93,8 @@ class ExperimentStore:
         path = self._run_path(*identity)
         if self.load(*identity) is not None:
             raise FileExistsError(f"Completed run already exists: {path}")
-        self._atomic_write(path, self._json_bytes(record))
+        payload = self._parquet_bytes(record) if self._storage_format == "parquet" else self._json_bytes(record)
+        self._atomic_write(path, payload)
         failure_path = path.with_suffix(".failed.json")
         try:
             failure_path.unlink()
@@ -129,7 +142,7 @@ class ExperimentStore:
         if not matches:
             raise ValueError("Existing experiment manifest does not match requested configuration")
 
-    def _validate_manifest(self) -> tuple[set[str], set[str], set[int], int]:
+    def _validate_manifest(self) -> tuple[set[str], set[str], set[int], int, str]:
         manifest = self._manifest
         if not isinstance(manifest, dict):
             raise ValueError("Manifest must be a dictionary")
@@ -174,7 +187,10 @@ class ExperimentStore:
             raise ValueError("Manifest seeds must be unique")
         self._positive_int(config.get("max_evals"), "Manifest max_evals")
         self._positive_int(config.get("pop_size"), "Manifest pop_size")
-        return instance_ids, set(algorithms), set(seeds), config["max_evals"]
+        storage_format = config.get("storage_format", "json")
+        if storage_format not in ("json", "parquet"):
+            raise ValueError("Manifest storage_format must be 'json' or 'parquet'")
+        return instance_ids, set(algorithms), set(seeds), config["max_evals"], storage_format
 
     @staticmethod
     def _safe_segment(value: Any) -> str:
@@ -202,7 +218,8 @@ class ExperimentStore:
 
     def _run_path(self, instance: str, algorithm: str, seed: int) -> Path:
         self._validate_identity(instance, algorithm, seed)
-        return self._root / instance / "runs" / algorithm / f"{seed}.json"
+        suffix = ".parquet" if self._storage_format == "parquet" else ".json"
+        return self._root / instance / "runs" / algorithm / f"{seed}{suffix}"
 
     def _validate_record(
         self, record: Any, expected: tuple[str, str, int] | None = None
@@ -327,6 +344,95 @@ class ExperimentStore:
     def _json_bytes(cls, value: Any) -> bytes:
         cls._validate_json(value)
         return (json.dumps(value, sort_keys=True, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+    @staticmethod
+    def read_run_metadata(path: Path) -> dict[str, Any]:
+        """Load run summary and best_chromosome (reads only Parquet footer when .parquet)."""
+        if path.suffix == ".parquet":
+            import pyarrow.parquet as pq
+
+            with path.open("rb") as source:
+                schema = pq.read_schema(source)
+            raw_meta = (schema.metadata or {}).get(b"haga_run_meta")
+            if raw_meta is None:
+                raise ValueError(f"Parquet run missing haga_run_meta footer: {path}")
+            return json.loads(raw_meta.decode("utf-8"))
+        with path.open("r", encoding="utf-8") as source:
+            return json.load(source)
+
+    @staticmethod
+    def _arrow_column(values: list[Any]):
+        import pyarrow as pa
+
+        non_null = [value for value in values if value is not None]
+        if not non_null:
+            return pa.array(values, type=pa.float64())
+        if any(type(value) is bool for value in non_null):
+            return pa.array(values, type=pa.bool_())
+        if all(type(value) is int for value in non_null):
+            return pa.array(values, type=pa.int64())
+        if all(type(value) in (int, float) for value in non_null):
+            return pa.array(values, type=pa.float64())
+        if all(type(value) is str for value in non_null):
+            return pa.array(values, type=pa.string())
+        return pa.array(values)
+
+    @classmethod
+    def _parquet_bytes(cls, record: dict[str, Any]) -> bytes:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        cls._validate_json(record)
+        header = {key: value for key, value in record.items() if key != "history"}
+        history = record["history"]
+        columns_order: list[str] = []
+        seen_cols: set[str] = set()
+        for row in history:
+            for col in row:
+                if col not in seen_cols:
+                    seen_cols.add(col)
+                    columns_order.append(col)
+        arrays = {
+            col: cls._arrow_column([row.get(col) for row in history])
+            for col in columns_order
+        }
+        table = pa.table(arrays)
+        meta_bytes = json.dumps(
+            header, sort_keys=True, separators=(",", ":"), allow_nan=False
+        ).encode("utf-8")
+        metadata = dict(table.schema.metadata or {})
+        metadata[b"haga_run_meta"] = meta_bytes
+        table = table.replace_schema_metadata(metadata)
+        buffer = io.BytesIO()
+        pq.write_table(table, buffer, compression="zstd", compression_level=3)
+        return buffer.getvalue()
+
+    @classmethod
+    def _read_parquet_record(cls, path: Path) -> dict[str, Any] | None:
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        try:
+            with path.open("rb") as source:
+                raw = source.read()
+        except FileNotFoundError:
+            return None
+
+        try:
+            table = pq.read_table(io.BytesIO(raw), use_threads=False)
+            raw_meta = (table.schema.metadata or {}).get(b"haga_run_meta")
+            if raw_meta is None:
+                return None
+            header = json.loads(raw_meta.decode("utf-8"))
+            if not isinstance(header, dict):
+                return None
+            history = [
+                {key: value for key, value in row.items() if value is not None}
+                for row in table.to_pylist()
+            ]
+            return {**header, "history": history}
+        except (ValueError, RecursionError, pa.ArrowException, OSError):
+            return None
 
     @staticmethod
     def _fsync_directory(path: Path) -> None:

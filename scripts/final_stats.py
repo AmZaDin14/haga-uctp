@@ -25,6 +25,7 @@ from scipy.stats import friedmanchisquare, wilcoxon
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+from src.experiment_store import ExperimentStore  # noqa: E402
 from src.loader import parse_ctt  # noqa: E402
 from src.problem import TimetablingProblem  # noqa: E402
 from src.stats import compute_nemenyi_cd  # noqa: E402
@@ -66,7 +67,7 @@ def collect(patterns: list[str], instances: dict) -> pd.DataFrame:
     rows = []
     seen_keys: set[tuple[str, str, int]] = set()
     for path in paths:
-        record = json.loads(path.read_text())
+        record = ExperimentStore.read_run_metadata(path)
         summary = record["summary"]
         instance = summary["instance"]
         algorithm = summary["algorithm"]

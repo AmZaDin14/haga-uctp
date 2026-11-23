@@ -8,6 +8,7 @@ from typing import Any
 
 import numpy as np
 
+from src.experiment_store import ExperimentStore
 from src.loader import ProblemInstance, parse_ctt
 
 
@@ -213,10 +214,9 @@ def load_and_validate_run(
     run_json_path: str | Path,
     export_sol_path: str | Path | None = None,
 ) -> dict[str, Any]:
-    """Load persisted run JSON, independently audit its best_chromosome, and optionally export .sol."""
+    """Load persisted run (.json or .parquet), independently audit its best_chromosome, and optionally export .sol."""
     instance = parse_ctt(str(instance_ctt_path))
-    with open(run_json_path, "r", encoding="utf-8") as f:
-        run_data = json.load(f)
+    run_data = ExperimentStore.read_run_metadata(Path(run_json_path))
 
     chromosome = run_data["best_chromosome"]
     audit = validate_solution(instance, chromosome)

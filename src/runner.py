@@ -119,27 +119,34 @@ def _manifest(args: argparse.Namespace, paths: list[Path]) -> dict[str, Any]:
             (line.split(":", 1)[1].strip() for line in cpu_info.read_text().splitlines()
              if line.startswith("model name")), cpu_model,
         )
+    storage_format = getattr(args, "storage_format", "json")
+    dep_names = ["numpy", "scipy", "pandas", "matplotlib"]
+    if storage_format == "parquet":
+        dep_names.append("pyarrow")
+    config: dict[str, Any] = {
+        "instances": [
+            {"id": path.stem, "path": str(path), "sha256": _sha256(path)}
+            for path in paths
+        ],
+        "algorithms": {
+            name: _parameters(name, args.pop, args.evals, args.init_mode)
+            for name in MODES[args.mode]
+        },
+        "seeds": list(range(101, 101 + args.seeds)),
+        "max_evals": args.evals,
+        "pop_size": args.pop,
+    }
+    if storage_format != "json":
+        config["storage_format"] = storage_format
     return {
         "schema_version": 1,
         "experiment_id": args.experiment_id,
         "stage": args.stage,
-        "config": {
-            "instances": [
-                {"id": path.stem, "path": str(path), "sha256": _sha256(path)}
-                for path in paths
-            ],
-            "algorithms": {
-                name: _parameters(name, args.pop, args.evals, args.init_mode)
-                for name in MODES[args.mode]
-            },
-            "seeds": list(range(101, 101 + args.seeds)),
-            "max_evals": args.evals,
-            "pop_size": args.pop,
-        },
+        "config": config,
         "provenance": {
             "git_revision": revision,
             "source_sha256": {str(p.relative_to(ROOT)): _sha256(p) for p in sources},
-            "dependencies": {name: version(name) for name in ("numpy", "scipy", "pandas", "matplotlib")},
+            "dependencies": {name: version(name) for name in dep_names},
             "python": sys.version,
             "platform": platform.platform(),
             "hostname": socket.gethostname(),
@@ -183,6 +190,8 @@ def run_experiment(manifest: dict[str, Any], output_dir: Path, workers: int,
                    *, analyze_only: bool = False) -> int:
     """Run missing keys only. SIGINT/SIGTERM drain active runs and exit 130."""
     config = manifest["config"]
+    storage_format = config.get("storage_format", "json")
+    export_format = "parquet" if storage_format == "parquet" else "csv"
     instance_ids = [item["id"] for item in config["instances"]]
     algorithms = list(config["algorithms"])
     total = len(instance_ids) * len(algorithms) * len(config["seeds"])
@@ -259,7 +268,7 @@ def run_experiment(manifest: dict[str, Any], output_dir: Path, workers: int,
                     if records:
                         frame = pd.DataFrame([record["summary"] for record in records], columns=SUMMARY_COLUMNS)
                         history = pd.DataFrame([row for record in records for row in record["history"]])
-                        export_instance(frame, history, output_dir / instance)
+                        export_instance(frame, history, output_dir / instance, export_format=export_format)
                         summaries.extend([record["summary"] for record in records])
                 # Include cached results of not-yet-visited instances after interruption.
                 visited = {summary["instance"] for summary in summaries}
@@ -273,7 +282,7 @@ def run_experiment(manifest: dict[str, Any], output_dir: Path, workers: int,
                 frame = pd.DataFrame(summaries, columns=SUMMARY_COLUMNS)
                 inferential = manifest["stage"] == "main" and not stopping and failed == 0 and len(frame) == total
                 aggregate_results(frame, instance_ids, algorithms, config["seeds"], output_dir,
-                                  inferential=inferential)
+                                  inferential=inferential, export_format=export_format)
             logger.info("END completed_this_invocation=%d reused=%d failed=%d stored=%d/%d interrupted=%s",
                         completed - reused, reused, failed, len(summaries), total, stopping)
             return 130 if stopping else (1 if failed or len(summaries) != total else 0)
@@ -297,6 +306,8 @@ def main(argv: list[str] | None = None, *, suite: bool = False) -> int:
     parser.add_argument("--pop", type=int, default=50)
     parser.add_argument("--init-mode", choices=["random", "dsatur"], default="random",
                         help="Initial solution policy (random or shared DSATUR warm-start)")
+    parser.add_argument("--storage-format", choices=["json", "parquet"], default="json",
+                        help="Per-run & tabular output storage format (default: json)")
     parser.add_argument("--seeds", type=int, default=3, help="Number of seeds starting at 101")
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--output-root", type=Path, default=Path("results"))
