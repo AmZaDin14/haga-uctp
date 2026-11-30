@@ -1,0 +1,524 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage{iftex}
+\ifXeTeX
+  \renewcommand{\ttdefault}{lmtt}
+\else
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\graphicspath{{.}{figures_v3/}{figures/}}
+
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+
+\newcommand{\pending}[1]{\textcolor{red}{[PENDING: #1]}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\title{Dismantling a Hybrid Genetic Algorithm for Curriculum-Based Course Timetabling: Violation Targeting, Metropolis Acceptance, Warm-Start, and Budget-Regime Crossovers}
+
+\author{Amri~Reza~Wahyudin
+        and~Rohmat~Indra~Borman%
+\thanks{A. R. Wahyudin and R. I. Borman are with the Faculty of Engineering and Computer Science, Universitas Teknokrat Indonesia, Bandar Lampung 35142, Indonesia (e-mail: amri\_reza\_wahyudin@teknokrat.ac.id).}%
+\thanks{Corresponding author: Amri Reza Wahyudin.}%
+}
+
+\markboth{Journal Submission, Vol.~XX, No.~X, 2026}%
+{Wahyudin and Borman: Dismantling a Hybrid Genetic Algorithm for CB-CTT}
+
+\maketitle
+
+\begin{abstract}
+Hybrid genetic algorithms (GAs) for curriculum-based course timetabling (CB-CTT) bundle adaptive parameter control, population recombination, local search, and constructive seeding, obscuring which mechanism drives feasibility and soft constraint violations (SCV)---and whether rankings persist across evaluation budgets. We dismantle a hybrid adaptive GA (\code{HAGA}) across 21 ITC~2007 CB-CTT instances ($N=20$ unique instances for inference, 30 paired seeds) over five stages spanning 50{,}000--500{,}000 evaluations under random and shared DSATUR initialization (15{,}750 main runs, plus 230 ablation, sensitivity, and static-control runs). Four causal results emerge. First, at 50k evaluations, linear Hamming-diversity adaptive parameter control (APC) yields no statistically distinguishable benefit over static settings ($\le 0.300$ rank gap vs.\ \code{GA\_ELS}; 256.0 vs.\ 254.5 SCV against a 10-seed static $P_c=0.70, P_m=0.05$ control on \code{comp01}). Second, under identical violation-directed neighborhoods, dropping the GA population (\code{Pure\_ELS}, single-trajectory greedy Elite Local Search [ELS]) outperforms the two-phase 70/30 hybrid (\code{GA\_ELS}) in conditional SCV across all five regimes, and pairing the kernel with Metropolis acceptance (\code{Targeted\_SA}) beats \code{GA\_ELS} across Stage~A and 200k--500k budgets (Stage~A ranks: 1.850 and 1.900 vs.\ 3.925, $p<0.05$; trailing \code{GA\_ELS} only at 50k warm-start before cooling), though \code{GA\_ELS} retains higher random-start feasibility than \code{Pure\_ELS}. Third, shared 50-schedule DSATUR initialization (counted inside the budget) raises hard feasibility from 0.0--90.3\% to 100.0\% across all six DSATUR-tested arms (excluding \code{Discrete\_PSO}), resolving \code{comp05} and \code{comp12}. Fourth, under a fixed cooling schedule reaching $T_{\min}$ at 114{,}900 evaluations, scaling reverses leadership: greedy \code{Pure\_ELS} sweeps 20/20 instances at 50k warm-start (rank 1.000, SCV 349.0 vs.\ \code{Targeted\_SA} 647.0), whereas \code{Targeted\_SA} leads at 200k and wins 20/20 at 500k (rank 1.000, SCV 185.0, best-known ratio $3.4\times$), where untargeted \code{Simulated\_Annealing} also overtakes \code{Pure\_ELS} (2.050 vs.\ 3.250). Archives pair SHA-256 manifests with JSON (Stages~A--C, ablation), CSV (sensitivity), and Zstandard (ZSTD) Parquet (Stages~D--E: 143~MB at 200k vs.\ 2.50~GB JSON, $17.5$--$17.9\times$ smaller; 243~MB at 500k).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Curriculum-based course timetabling, hybrid genetic algorithms, controlled ablation, simulated annealing, DSATUR warm-start, budget scaling, reproducibility.
+\end{IEEEkeywords}
+
+\section{Introduction}
+\label{sec:intro}
+Curriculum-based course timetabling (CB-CTT) asks for an assignment of lectures to rooms and timeslots that satisfies strict operational requirements---room occupancy, teacher conflicts, curriculum conflicts, and instructor unavailabilities---while minimizing weighted soft penalties for room-capacity excess, insufficient working days, room instability, and non-compact curriculum schedules~\cite{mccollum2009setting,bonutti2012benchmarking}. Standardized by Track~3 of the Second International Timetabling Competition (ITC~2007), CB-CTT remains a flagship testbed for metaheuristic search~\cite{ceschia2022educational,chen2021survey,bashab2023optimization}.
+
+Despite hundreds of published solvers, empirical comparisons of hybrid evolutionary algorithms for CB-CTT suffer two structural confounds: \emph{component bundling} and \emph{single-budget myopia}. First, hybrid genetic algorithms (GAs) bundle selection, crossover, parameter adaptation, constructive seeding, and local search, yet credit outcomes to the named architecture~\cite{abdullah2007hybrid,rezaeipanah2021hybrid}. Toggling adaptive control or local search often shifts base rates or reallocates evaluation budgets~\cite{eiben1999parameter,lacerda2021systematic}, obscuring whether feasibility stems from the evolutionary loop, adaptivity, violation targeting, or hill-climbing share.
+
+Second, benchmarks frequently compare population hybrids and trajectory solvers at one arbitrary evaluation budget or timeout~\cite{vinokurov2022optimal}. At tight budgets before simulated annealing (SA) cools, greedy first-improvement leads; at deeper budgets, greedy descent plateaus while Metropolis uphill and neutral moves escape local optima~\cite{kirkpatrick1983optimization,bellio2016feature}. Equally, random initialization traps greedy search in infeasible basins on dense instances, conflating construction with search~\cite{song2021competition}.
+
+We present a systematic causal dismantling of a hybrid adaptive genetic algorithm (HAGA) across the 21 ITC~2007 CB-CTT instances~\cite{bonutti2012benchmarking}. Treating the solver as a testable hypothesis, we peel back adaptive parameter control (APC), the GA wrapper, violation targeting, greedy versus Metropolis acceptance, random versus DSATUR initialization, and 50k--500k evaluation scaling across 15{,}750 main runs plus 230 mechanism controls (150 ablation, 70 sensitivity, 10 mean-matched static-control runs).
+
+The contributions of this work are fivefold:
+\begin{enumerate}
+    \item \textbf{Causal dismantling of the GA hybrid:} Introducing \code{Pure\_ELS} (single-trajectory greedy Elite Local Search [ELS], 0/100 Phase~1/2 split) and \code{Targeted\_SA} (Metropolis over the same violation-directed neighborhood), we show that the two-phase 70/30 GA wrapper (\code{GA\_ELS}) incurs higher conditional soft constraint violations (SCV) than single-trajectory ELS across all five regimes (and trails \code{Targeted\_SA} across Stage~A and 200k--500k budgets, leading \code{Targeted\_SA} only at 50k warm-start), though \code{GA\_ELS} retains higher random-start feasibility than \code{Pure\_ELS}.
+    \item \textbf{Bounded falsification of diversity-driven APC:} With equal base parameters, a random-targeting control, a span-law sensitivity sweep, and a static control ($P_c=0.70, P_m=0.05$ on \code{comp01}), linear diversity-driven APC adds no distinguishable median gain at 50k evaluations, whereas violation targeting is causal ($10/10$ vs.\ $0/10$ feasible on \code{comp07}).
+    \item \textbf{Fair shared DSATUR warm-start evaluation:} Deducting a deterministic 50-schedule soft-capacity DSATUR pool per $(\text{instance},\text{seed})$ from every arm's budget raises hard feasibility from 0.0--90.3\% to 100.0\% (630/630 runs per arm) across all six DSATUR-tested arms (excluding \code{Discrete\_PSO}), resolving \code{comp05} and \code{comp12}.
+    \item \textbf{Fixed-cooling budget-regime crossover:} Under a fixed geometric SA cooling schedule ($114{,}900$-evaluation horizon under DSATUR), greedy \code{Pure\_ELS} wins 20/20 instances at 50k whereas \code{Targeted\_SA} wins 20/20 at 500k (SCV 185.0, best-known ratio $3.4\times$), where untargeted \code{Simulated\_Annealing} also overtakes \code{Pure\_ELS}.
+    \item \textbf{Auditable, storage-efficient reproducibility:} All runs enforce Müller's ITC~2007 rules~\cite{muller2009itc2007}, exclude duplicate \code{comp15} ($N=20$) from inference~\cite{demsar2006statistical}, check dataset SHA-256 hashes, and archive trajectories with SHA-256 manifests across JSON, CSV, and Zstandard (ZSTD) Parquet (Table~\ref{tab:stages}).
+\end{enumerate}
+
+\section{Related Work}
+\label{sec:related}
+
+\subsection{CB-CTT Formulations and Benchmarks}
+The ITC~2007 CB-CTT benchmark formalizes course scheduling under four hard and four soft constraints~\cite{mccollum2009setting,bonutti2012benchmarking}. Müller's reference solver~\cite{muller2009itc2007} treats room-capacity excess as a \emph{soft} penalty ($+1$ per excess student) and penalizes every isolated curriculum lecture including singleton days ($+2$). Recent surveys~\cite{bettinelli2015survey,chen2021survey,bashab2023optimization,ceschia2022educational} note that cross-paper comparisons are often compromised by unstated formulation shifts, hardware timeouts, and partial instance subsets. We anchor comparisons to the published best-known upper bounds compiled by Ceschia et al.~\cite{ceschia2022educational} under explicit evaluation budgets.
+
+\subsection{Hybrid Evolutionary and Local Search Methods}
+Pure GAs stall in hard-infeasible timetabling regions because standard crossover disrupts feasibility~\cite{burke1995specialised,abdullah2007hybrid}. Competitive evolutionary solvers therefore adopt memetic hybrids pairing recombination with conflict-focused local search~\cite{abdullah2007hybrid,qaurooni2011memetic,rezaeipanah2021hybrid,badoni2023exploration,han2025gradual,dunke2023matheuristic,qiu2026hybrid}. Meanwhile, trajectory methods---threshold acceptance~\cite{geiger2010threshold}, adaptive tabu search~\cite{lu2010adaptive}, feature-tuned SA~\cite{bellio2016feature}, penalized SA~\cite{sylejmani2022simulated}, competition-guided search~\cite{song2021competition}, and a 2026 CB-CTT neighborhood study~\cite{ceschia2026revisiting}---form the strongest single-solution ITC~2007 baselines. Constructive heuristics such as DSATUR~\cite{brelaz1979new} frequently seed feasible schedules, yet constructive pool evaluations are rarely budgeted alongside non-warm-started arms, and memetic studies rarely test against zero-population local search or targeted SA sharing the same neighborhood.
+
+\subsection{Parameter Control and Statistical Rigor}
+Adaptive parameter control (APC) modulates crossover and mutation via population diversity~\cite{goldberg1989genetic,eiben1999parameter,sakal2023genotype}. As Lacerda et al.~\cite{lacerda2021systematic} and Vinokurov and Buzdalov~\cite{vinokurov2022optimal} caution, APC laws often confound adaptivity with shifted mean rates or fixed-budget timing, requiring mean-matched static controls and multi-budget scaling. Under Dem\v{s}ar's protocol~\cite{demsar2006statistical}, the problem instance (excluding structural duplicate \code{comp15}) is the independent statistical unit for Friedman omnibus tests, Nemenyi critical differences, and Holm-corrected paired comparisons.
+
+\section{Problem Formulation and Benchmark Contract}
+\label{sec:problem}
+
+\subsection{Official CB-CTT Constraints and Lexicographic Objective}
+Let $\mathcal{E}$ be the set of individual lectures across courses $\mathcal{C}$, $\mathcal{R}$ the set of rooms with capacities $\mathrm{cap}(r)$, and $\mathcal{T}=\{0,\dots,D\cdot P_d-1\}$ the set of timeslots across $D$ days and $P_d$ periods per day. Each lecture $e\in\mathcal{E}$ belongs to course $c(e)\in\mathcal{C}$ taught by teacher $\tau(c)$ with enrollment $s_c$, minimum working days $m_c$, $\ell_c\ge 1$ lectures, and membership in curricula $\mathcal{Q}(c)$ ($\mu_c=|\mathcal{Q}(c)|$). A schedule $S=\{(t_e,r_e)\}_{e\in\mathcal{E}}\in(\mathcal{T}\times\mathcal{R})^{|\mathcal{E}|}$ assigns every lecture $e\in\mathcal{E}$ to a timeslot--room pair $(t_e,r_e)$.
+
+Hard constraint violations ($\mathrm{HCV}(S)$) sum four exact violation counts:
+\begin{enumerate}
+    \item \emph{Room occupancy:} $|\mathcal{E}| - |\{(t_e,r_e) : e\in\mathcal{E}\}|$;
+    \item \emph{Teacher conflicts:} $|\mathcal{E}| - |\{(\tau(c(e)), t_e) : e\in\mathcal{E}\}|$;
+    \item \emph{Curriculum conflicts:} excess same-curriculum occurrences per timeslot, $\sum_{e\in\mathcal{E}}\mu_{c(e)} - |\{(q, t_e) : e\in\mathcal{E},\, q\in\mathcal{Q}(c(e))\}|$;
+    \item \emph{Unavailability:} $\sum_{e\in\mathcal{E}}\mathbb{1}[(c(e),t_e)\text{ prohibited}]$.
+\end{enumerate}
+A schedule $S$ is hard-feasible if and only if $\mathrm{HCV}(S)=0$. Following Müller's ITC~2007 reference formulation~\cite{muller2009itc2007}, soft constraint violations ($\mathrm{SCV}(S)$) combine four penalties:
+\begin{enumerate}
+    \item \emph{Room capacity} ($w=1$): $\sum_{e\in\mathcal{E}}\max(0, s_{c(e)}-\mathrm{cap}(r_e))$;
+    \item \emph{Minimum working days} ($w=5$): $\sum_{c\in\mathcal{C}} 5\max(0, m_c - d_c(S))$, where $d_c(S)$ is the number of distinct scheduled days for course $c$;
+    \item \emph{Curriculum compactness} ($w=2$): 2 points for every occupied period in a curriculum--day having neither period $p-1$ nor $p+1$ occupied by that curriculum (including singleton curriculum days);
+    \item \emph{Room stability} ($w=1$): $\sum_{c\in\mathcal{C}}\max(0, |R_c(S)|-1)$, where $R_c(S)$ is the set of distinct rooms used by course $c$.
+\end{enumerate}
+
+The scalar search objective is
+\begin{equation}
+\label{eq:obj}
+F(S) = W_{\mathrm{hard}}\cdot \mathrm{HCV}(S) + \mathrm{SCV}(S), \qquad W_{\mathrm{hard}} = 100{,}000.
+\end{equation}
+Across all 21 ITC~2007 instances, any schedule satisfies the conservative worst-case upper bound:
+\begin{align}
+\label{eq:scv_bound}
+\mathrm{SCV}(S) &\le \sum_{c\in\mathcal{C}}\Big[5\max(0,m_c-1) + (\ell_c-1) + 2\ell_c\mu_c \nonumber\\
+&\qquad\qquad + \ell_c \max\!\big(0,\, s_c - \min_{r\in\mathcal{R}}\mathrm{cap}(r)\big)\Big].
+\end{align}
+Computing~\eqref{eq:scv_bound} exactly over all 21 instances yields a maximum non-capacity penalty bound of $3{,}906$ (\code{comp12}) and a worst-case total bound of $19{,}987$ (\code{comp02}) $\ll W_{\mathrm{hard}}=100{,}000$. Thus $F(S)$ strictly enforces lexicographic dominance of hard feasibility over soft quality on every instance in the suite.
+
+\subsection{Dataset Verification and Instance Anchor}
+All 21 \code{.ctt} files (\code{comp01}--\code{comp21}) match the published ITC~2007 CB-CTT mirror byte-for-byte (SHA-256). Because \code{comp15} (\code{Ing0203-1}) parses to an identical problem graph as \code{comp03} (\code{Ing0304-1}; 72 courses, 251 lectures, 16 rooms, 25 periods, 68 curricula, 382 unavailabilities) and yields identical seeded trajectories, \code{comp15} is retained in descriptive tables and excluded from inference ($N=20$ independent instances). Table~\ref{tab:instances} lists dimensions and best-known upper bounds ($\mathrm{BK}$) consolidated by Ceschia et al.~\cite{ceschia2022educational}; \code{comp03} and \code{comp15} retain historical records ($\mathrm{BK}=64$ vs.\ $62$, lower bound $58$). Proximity to best-known is measured as $\mathrm{SCV}/\mathrm{BK}$ (\emph{BK Ratio}; plotted as Best-Known Gap in Fig.~\ref{fig3:scaling}(a)), excluding \code{comp11} ($\mathrm{BK}=0$) and \code{comp15} ($N=19$ positive-$\mathrm{BK}$ DSATUR rows; $N=18$ random-start rows where \code{comp05} has $0/30$ feasibility).
+
+\begin{table}[!t]
+\caption{ITC~2007 CB-CTT Benchmark Suite Dimensions and Published Best-Known Upper Bounds ($\mathrm{BK}$)~\cite{ceschia2022educational}. $^\dagger$Duplicate constraint graph of \code{comp03} (shared lower bound $58$); retained descriptively and excluded from inference.}
+\label{tab:instances}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{l r r r r r r r}
+\toprule
+Inst. & Crs. & Rm. & Per. & Lec. & Cur. & Unav. & BK \\
+\midrule
+\code{comp01} & 30  & 6  & 30 & 160 & 14  & 53      & 5 \\
+\code{comp02} & 82  & 16 & 25 & 283 & 70  & 513     & 24 \\
+\code{comp03} & 72  & 16 & 25 & 251 & 68  & 382     & 64 \\
+\code{comp04} & 79  & 18 & 25 & 286 & 57  & 396     & 35 \\
+\code{comp05} & 54  & 9  & 36 & 152 & 139 & 771     & 284 \\
+\code{comp06} & 108 & 18 & 25 & 361 & 70  & 632     & 27 \\
+\code{comp07} & 131 & 20 & 25 & 434 & 77  & 667     & 6 \\
+\code{comp08} & 86  & 18 & 25 & 324 & 61  & 478     & 37 \\
+\code{comp09} & 76  & 18 & 25 & 279 & 75  & 405     & 96 \\
+\code{comp10} & 115 & 18 & 25 & 370 & 67  & 694     & 4 \\
+\code{comp11} & 30  & 5  & 45 & 162 & 13  & 94      & 0 \\
+\code{comp12} & 88  & 11 & 36 & 218 & 150 & 1{,}368 & 294 \\
+\code{comp13} & 82  & 19 & 25 & 308 & 66  & 468     & 59 \\
+\code{comp14} & 85  & 17 & 25 & 275 & 60  & 486     & 51 \\
+\code{comp15}$^\dagger$ & 72 & 16 & 25 & 251 & 68 & 382 & 62 \\
+\code{comp16} & 108 & 20 & 25 & 366 & 71  & 518     & 18 \\
+\code{comp17} & 99  & 17 & 25 & 339 & 70  & 548     & 56 \\
+\code{comp18} & 47  & 9  & 36 & 138 & 52  & 594     & 61 \\
+\code{comp19} & 74  & 16 & 25 & 277 & 66  & 475     & 57 \\
+\code{comp20} & 121 & 19 & 25 & 390 & 78  & 691     & 4 \\
+\code{comp21} & 94  & 18 & 25 & 327 & 78  & 463     & 74 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Algorithms and Experimental Design}
+\label{sec:design}
+
+\subsection{Representation, Fast Evaluation, and Execution Environment}
+A schedule is encoded as $\mathbf{x}\in\{0,\dots,|\mathcal{T}||\mathcal{R}|-1\}^{|\mathcal{E}|}$, where $x_e = t_e |\mathcal{R}| + r_e$. To benchmark up to 500{,}000 evaluations without altering semantics, \code{TimetablingProblem.evaluate()} and violation scans use flat lookup tables and per-(curriculum, day) $P_d$-bit masks $m$ (isolated lectures satisfy \code{m \& \textasciitilde{}(m<<1) \& \textasciitilde{}(m>>1)}, avoiding cross-day shifts). Bit-exact parity was verified against \code{src/validator.py} across all 3{,}150 chromosomes from the initial 5-arm 50k batch ($494.1$--$540.6\text{ s}$ median runtime pre-optimization). On our host (AMD Ryzen 5 5600H, 12 logical CPUs, Linux x86\_64, Python 3.12.13, NumPy 2.5.4, SciPy 1.18.1), inline microbenchmarks measure $0.076\text{ ms}$ (\code{comp01}) and $0.290\text{ ms}$ (\code{comp07}) per evaluation, cutting 50k runtimes on the five non-baseline arms to $23.9$--$27.5\text{ s}$ ($\approx 19$--$21\times$ speedup).
+
+\subsection{Dismantled Algorithm Taxonomy}
+Table~\ref{tab:arms} summarizes all seven main arms and three mechanism controls. All GA-based arms use population size $N_{\mathrm{pop}}=50$, tournament selection ($k_{\mathrm{tour}}=3$), two-point crossover (yielding two offspring per parent pair), gene-wise uniform mutation, and elitism ($n_e=2$, evaluating $48$ offspring per generation). For \code{HAGA} and \code{GA\_APC}, normalized pairwise genotype Hamming diversity
+\begin{equation}
+\label{eq:hamming}
+H = \frac{2}{N_{\mathrm{pop}}(N_{\mathrm{pop}}-1)}\sum_{i<j}\frac{1}{|\mathcal{E}|}\sum_{e=1}^{|\mathcal{E}|}\mathbb{1}[x_{i,e}\neq x_{j,e}]
+\end{equation}
+drives a full-range \emph{linear span-law} controller:
+\begin{equation}
+\label{eq:spanlaw}
+P_c = 0.40 + 0.55\,H, \qquad P_m = 0.01 + 0.09\,(1-H),
+\end{equation}
+explicitly traversing configured parameter bounds rather than clamping near a static base rate. Non-APC GA arms omit $H$ computation and run static $P_c=0.80, P_m=0.05$ (except the mean-matched static control $P_c=0.70, P_m=0.05$). A velocity-free discrete particle swarm optimization arm (\code{Discrete\_PSO}~\cite{shami2022particle}, sampling each gene from personal best, global best, or a random slot at $0.40/0.40/0.20$ with unconditional particle overwrite, greedy \code{pbest}/\code{gbest} updates, and random initialization only) serves strictly as a non-local-search (non-LS) lower bound.
+
+The three GA+ELS hybrids (\code{GA\_ELS}, \code{HAGA}, \code{GA\_ELS\_Random}) execute in two sequential phases governed by final intensification share $0.30$:
+\begin{itemize}
+    \item \emph{Phase~1 (first $0.70\,B_{\max}$ evaluations):} runs generational GA evolution ($48$ offspring) followed each generation by $50$-step ELS descents on the top $\max(2,\lfloor 0.10 N_{\mathrm{pop}}\rfloor)=5$ elites ($250$ ELS steps per generation; thus $250/298=83.9\%$ of Phase~1 evaluations go to ELS and $16.1\%$ to GA offspring).
+    \item \emph{Phase~2 (final $0.30\,B_{\max}$ evaluations, e.g., $350\text{k}\to 500\text{k}$ at 500k):} switches to uninterrupted single-trajectory ELS from the best-so-far elite, logging its result at termination $B_{\max}$ (total run allocation: $\approx 11.3\%$ GA variation, $\approx 88.7\%$ ELS).
+\end{itemize}
+To decouple the GA wrapper and Metropolis acceptance cleanly, two single-trajectory arms operate over Algorithm~\ref{alg:els}:
+\begin{itemize}
+    \item \code{Pure\_ELS} (0/100 Phase~1/2 split): drops the GA population and executes strict first-improvement steps ($F(S')<F(S)$) until budget exhaustion $B_{\max}$.
+    \item \code{Targeted\_SA}: uses the same 50/50 violation-directed proposal kernel (Algorithm~\ref{alg:els}) as \code{Pure\_ELS}, replacing strict acceptance with Metropolis acceptance: accepting $\Delta F = F(S')-F(S) \le 0$ (permitting neutral $\Delta F=0$ moves), and otherwise accepting with probability $\exp(-\min(\Delta F/\max(T,10^{-8}), 50))$ under fixed geometric cooling $T_0=100.0, \alpha=0.995, T_{\min}=0.001$ ($50$ steps per temperature)~\cite{kirkpatrick1983optimization}.
+\end{itemize}
+Under random initialization, all three trajectory arms (\code{Pure\_ELS}, \code{Targeted\_SA}, \code{Simulated\_Annealing}) sample and evaluate $1$ initial schedule; under DSATUR warm-start they select the best of the $50$ shared pool schedules. Note that \code{Simulated\_Annealing} retains the legacy baseline $70\%$ reassignment / $30\%$ distinct-pair swap operator (sampling without replacement), whereas \code{Targeted\_SA} adopts Algorithm~\ref{alg:els}'s $50/50$ with-replacement kernel for exact operator parity with \code{Pure\_ELS}, \code{GA\_ELS}, and \code{HAGA}. Hence unconfounded single-factor targeting isolation comes from \code{GA\_ELS} versus \code{GA\_ELS\_Random} (identical $50/50$ kernel), analyzed alongside \code{Targeted\_SA} versus \code{Simulated\_Annealing}. Throughout compact figure axes and Table~\ref{tab:per_instance}, \code{Simulated\_Annealing}, \code{Targeted\_SA}, \code{Canonical\_GA}, and \code{GA\_ELS} appear as \code{Standard SA} / \code{Std.\ SA}, \code{Targ.\ SA}, \code{Can.\ GA}, and \code{GA+ELS}.
+
+\begin{table*}[!t]
+\caption{Factorial Dismantling Matrix of Benchmark Arms and Mechanism Controls. GA hybrids use a $70/30$ Phase~1/Phase~2 split ($\approx 11\%/89\%$ effective GA/ELS evals); greedy ELS requires $F'{<}F$, whereas SA accepts $\Delta F{\le}0$ or Metropolis ($T_0{=}100,\alpha{=}0.995,T_{\min}{=}0.001$, $50$ steps/$T$).}
+\label{tab:arms}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{1.9pt}
+\begin{tabular}{@{}l l c l l c l@{}}
+\toprule
+Arm / Control & Wrapper & APC & Neighborhood Proposal & Acceptance Rule & Ph.\ 1/2 & Causal Role \\
+\midrule
+\code{Canonical\_GA}       & GA (50)    & No  & 2-pt crossover + mut.\ ($0.80/0.05$)      & Generational ($n_e{=}2$)   & 100/0 & Pure GA lower bound \\
+\code{Discrete\_PSO}       & Swarm (50) & No  & $0.40/0.40/0.20$ (\code{pbest}/\code{gbest}/rand) & Uncond.\ (greedy best) & 100/0 & Non-LS swarm lower bound (RS) \\
+\code{Simulated\_Annealing}& Traj.      & No  & Unif.\ rand.\ (70\% reas./30\% dist.\ swap)& Metropolis ($\Delta F{\le}0$)& 0/100 & Untargeted SA baseline \\
+\code{Targeted\_SA}        & Traj.      & No  & Violation pool (50/50 reas./swap)         & Metropolis ($\Delta F{\le}0$)& 0/100 & Metropolis + violation targeting \\
+\code{Pure\_ELS}           & Traj.      & No  & Violation pool (50/50 reas./swap)         & First-impr.\ ($F'{<}F$)    & 0/100 & Decoupled targeting sans GA \\
+\code{GA\_ELS}             & GA (50)    & No  & 5 elites, 50 steps (50/50 viol.\ pool)    & First-impr.\ ($F'{<}F$)    & 70/30 & Two-phase memetic ELS sans APC \\
+\code{HAGA}                & GA (50)    & Yes & 5 elites, 50 steps (50/50 viol.\ pool)    & First-impr.\ ($F'{<}F$)    & 70/30 & Full proposed hybrid \\
+\midrule
+\code{GA\_APC}$^\ast$      & GA (50)    & Yes & Span-law crossover + mut., no ELS         & Generational ($n_e{=}2$)   & 100/0 & Ablation: APC sans ELS \\
+\code{GA\_ELS\_Random}$^\ast$& GA (50)  & No  & 5 elites, 50 steps (50/50 unif.\ rand.)   & First-impr.\ ($F'{<}F$)    & 70/30 & Ablation: ELS sans targeting \\
+Static $P_c{=}0.70^\dagger$& GA (50)    & No  & \code{GA\_ELS} at static $P_c{=}0.70, P_m{=}0.05$ & First-impr.\ ($F'{<}F$) & 70/30 & Mean-matched APC control \\
+\bottomrule
+\multicolumn{7}{@{}p{\textwidth}@{}}{\footnotesize Population/swarm arms use $N_{\mathrm{pop}}{=}50$; Traj.: single trajectory ($1$ init random-start, best-of-$50$ DSATUR). $^\ast$3-instance ablation (\code{comp01}, \code{comp07}, \code{comp12}; seeds 101--110, 50k evals). $^\dagger$Mean-matched control (\code{comp01}; seeds 101--110, 50k evals). RS: random-start only.}
+\end{tabular}
+\end{table*}
+
+\begin{algorithm}[!t]
+\caption{Violation-Directed Proposal and Acceptance Kernel}
+\label{alg:els}
+\begin{algorithmic}[1]
+\Require Schedule $S$, local cap $B_{\mathrm{cap}}$ ($50$ Phase~1; $B_{\max}$ otherwise), total budget $B_{\max}$, $\tau_{\mathrm{ref}}=10$
+\State $s \gets 0$, $S^\star \gets S$, $\mathcal{K} \gets \emptyset$
+\While{$s < B_{\mathrm{cap}}$ and total evaluations $< B_{\max}$}
+    \If{$s \bmod \tau_{\mathrm{ref}} = 0$}
+        \State $\mathcal{K}_{\mathrm{hard}} \gets$ lectures in hard violations of $S$
+        \If{$\mathcal{K}_{\mathrm{hard}} \neq \emptyset$}
+            \State $\mathcal{K} \gets \mathcal{K}_{\mathrm{hard}}$
+        \Else
+            \State $\mathcal{K}_{\mathrm{soft}} \gets$ lectures short on days, unstable in rooms, or isolated in curriculum--days \Comment{Omits capacity}
+            \State $\mathcal{K} \gets \mathcal{K}_{\mathrm{soft}}$
+        \EndIf
+    \EndIf
+    \State Sample $e \sim \mathrm{Uniform}(\mathcal{K})$ (fallback to $\mathcal{E}$ if $\mathcal{K}=\emptyset$)
+    \State With prob.\ $0.5$: reassign $e$ to random $(t,r)$; else swap $e$ with random $e'\in\mathcal{E}$ (with replacement)
+    \State Evaluate $F(S')$ (1 evaluation deducted); $s \gets s + 1$
+    \If{$F(S')<F(S)$ (ELS) \textbf{or} ($\Delta F \le 0$ or $u < e^{-\min(\Delta F/\max(T,10^{-8}),50)}$ for $u{\sim}\mathrm{Uniform}(0,1)$, SA)}
+        \State $S \gets S'$; update $S^\star$ if $F(S') < F(S^\star)$
+    \EndIf
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Shared DSATUR Soft-Capacity Warm-Start}
+Under random initialization, constructive deficits obscure soft-constraint optimization dynamics. We therefore test a deterministic constructive initializer extending Brélaz's degree-of-saturation (DSATUR) heuristic~\cite{brelaz1979new} to soft room capacity. Per $(\text{instance},\text{seed})$ pair, $50$ child seeds from \code{SeedSequence([seed, idx])} ($0\le\text{idx}<50$) build $50$ schedules: unassigned lectures are ordered lexicographically (descending) by dynamic forbidden-timeslot count, conflict degree, enrollment $s_c$, and a seeded tie-break; timeslots minimize slot load across a four-tier fallback (unconflicted+free room $\to$ unconflicted $\to$ free room $\to$ any slot), paired with greedy room matching (smallest fitting free room for largest courses first, or largest remaining room).
+
+To preserve budget parity, all arms in a DSATUR stage share the exact 50-schedule pool per $(\text{instance},\text{seed})$, deduct all 50 pool evaluations from $B_{\max}$, and initialize from all 50 schedules (GA arms) or the pool $\arg\min$ (trajectory arms \code{Pure\_ELS}, \code{Targeted\_SA}, \code{Simulated\_Annealing}). Across all $630$ $(\text{instance},\text{seed})$ pools at evaluation 50, $630/630$ contain a feasible timetable ($\mathrm{HCV}=0$) with median SCV $748.0$ (interquartile range [IQR] $244.0$, range $251$--$1{,}635$).
+
+\subsection{Five-Stage Protocol, Archiving, and Statistical Inference}
+Table~\ref{tab:stages} summarizes the five 21-instance stages ($15{,}750$ runs, paired seeds $101$--$130$) plus $230$ controls on seeds $101$--$110$ ($150$ ablation, $70$ sensitivity, and $10$ static-control runs). Pruning follows verified evidence: \code{Discrete\_PSO} lacks DSATUR support ($0\%$ random feasibility); \code{Canonical\_GA} makes zero Stage~B progress ($748.0\to 748.0$); and \code{HAGA} matches \code{GA\_ELS} at 50k.
+
+Archives carry SHA-256 manifests from which \code{scripts/final\_stats.py} deterministically regenerates all tables from JSON (Stages~A--C, ablation), CSV (sensitivity), and the interactive $P_c=0.70$ static check (seeds $101$--$110$). Because Stage~C JSON reached $2.50\text{ GB}$, ZSTD-compressed (level~3) Apache Parquet stores Arrow trajectory arrays and metadata/chromosomes under footer key \code{haga\_run\_meta}, compressing Stage~D to $143\text{ MB}$ ($17.5\times$ GB/MB / $17.9\times$ GiB/MiB reduction) and Stage~E to $243\text{ MB}$.
+
+Inference follows Dem\v{s}ar~\cite{demsar2006statistical}: per-instance 30-seed medians of $F(S)$ form $N=20$ independent blocks (excluding \code{comp15}) for Friedman, Iman--Davenport $F_{\mathrm{ID}}$, Kendall's $W_K$, and Nemenyi critical difference (CD; $\alpha=0.05, 0.10$) tests, paired with per-instance Holm-corrected Wilcoxon signed-rank tests ($n=30$ paired seeds per instance, Holm-adjusted across $m=20$ unique instances per arm pair) and 95\% Wilson confidence intervals (CIs). In Tables~\ref{tab:stageA} and~\ref{tab:scaling}, \code{SCV (Pool)} is the median SCV pooled across feasible runs out of 630; \code{SCV (Inst.)} is the median of per-instance feasible medians ($21$ DSATUR rows; $20$ random-start rows with \code{comp05} at $0/30$); \code{BK Ratio (Uni. / All)} reports median $\mathrm{SCV}/\mathrm{BK}$ across $N=19$ positive-$\mathrm{BK}$ unique instances ($N=18$ random-start) alongside all $20$/$19$ positive-$\mathrm{BK}$ rows; and \code{Time} reports median wall-clock runtime in seconds.
+
+\begin{table*}[!t]
+\caption{Overview of the Experimental Suite ($15{,}750$ Main Runs on Seeds 101--130 Plus $230$ Mechanism Controls on Seeds 101--110; $0$ Failed)}
+\label{tab:stages}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}l l r c r r c r l@{}}
+\toprule
+Stage & Experiment ID & Budget $B_{\max}$ & Init & Arms ($k$) & Runs & Format & Size & Analytical Purpose \\
+\midrule
+A & \code{main-v2-\{old5,new2\}-50k} & 50{,}000  & Random & 7 & 4{,}410 & JSON           & 1.10 GB & Uniform-runtime 7-arm baseline \\
+B & \code{warmstart-dsatur-50k\{,-p2\}} & 50{,}000 & DSATUR & 6 & 3{,}780 & JSON          & 928 MB  & Feasibility rescue \& warm-start ranks \\
+C & \code{scaling-ws-200k}           & 200{,}000 & DSATUR & 4 & 2{,}520 & JSON           & 2.50 GB & Warm-start scaling beyond cooling \\
+D & \code{scaling-rs-200k}           & 200{,}000 & Random & 4 & 2{,}520 & Parquet (ZSTD) & 143 MB  & Random stagnation ($17.5$--$17.9\times$ ratio) \\
+E & \code{scaling-ws-500k}           & 500{,}000 & DSATUR & 4 & 2{,}520 & Parquet (ZSTD) & 243 MB  & Deep crossover \& BK proximity \\
+\midrule
+Abl. & \code{ablation-final-101}     & 50{,}000  & Random & 5 & 150     & JSON           & 30 MB   & 3-instance targeting vs.\ APC ablation \\
+Sens.& \code{sensitivity-spanlaw}    & 50{,}000  & Random & 7 & 70      & CSV            & 112 KB  & Span-law bounds \& $N_{\mathrm{pop}}$ (\code{comp01}) \\
+Ctrl.& Static $P_c{=}0.70, P_m{=}0.05$& 50{,}000 & Random & 1 & 10      & Inline$^\dagger$& --     & Mean-matched APC control (\code{comp01}) \\
+\bottomrule
+\multicolumn{9}{@{}p{\textwidth}@{}}{\footnotesize \code{-p2} denotes \code{-part2} (\code{comp15}--\code{comp21}); \code{\{old5,new2\}} merges the initial 5-arm grid with the 2 decoupled arms. $^\dagger$Executed interactively using \code{GA\_ELS} on paired seeds 101--110 rather than archived to disk.}
+\end{tabular}
+\end{table*}
+
+\section{Results}
+\label{sec:results}
+
+\subsection{Stage A (50k Random-Start) and Controlled Component Ablation}
+Table~\ref{tab:stageA} summarizes the 7-arm 50k random-start benchmark (Stage~A, $4{,}410$ runs). Omnibus testing strongly separates the arms ($\chi^2=95.90$, $p=1.80\times 10^{-18}$, $F_{\mathrm{ID}}=75.60$, Kendall's $W_K=0.799$; $\text{CD}_{0.05}=2.015$, $\text{CD}_{0.10}=1.840$; Fig.~\ref{fig1:nemenyi}(a)). Adding the two decoupled arms overturns the hybrid hierarchy: \code{Pure\_ELS} (mean rank 1.850) and \code{Targeted\_SA} (1.900) occupy the top two ranks, while \code{GA\_ELS} (3.925) and \code{HAGA} (3.875) trail behind untargeted \code{Simulated\_Annealing} (3.450). Both \code{Pure\_ELS} and \code{Targeted\_SA} significantly outperform \code{GA\_ELS} at $\alpha=0.05$ ($\Delta\text{rank}=2.075$ and $2.025 > 2.015$), and \code{Pure\_ELS} also beats \code{HAGA} ($\Delta\text{rank}=2.025$), whereas \code{HAGA} and \code{GA\_ELS} differ negligibly ($\Delta\text{rank}=0.050$).
+
+Disaggregating reliability from conditional SCV separates the decoupled arms (Fig.~\ref{fig2:frontier}(a)): \code{Targeted\_SA} leads random-start feasibility at $90.3\%$ ($569/630$, 95\% CI $[87.8,92.4]$), beating \code{Simulated\_Annealing}'s $59.0\%$ ($372/630$) by $31.3$ pp, whereas \code{Pure\_ELS} yields lower-penalty feasible runs (SCV $449.0$ vs.\ $684.5$--$685.0$ SA and $1{,}043.0$--$1{,}048.0$ GA; $10.4\times$ vs.\ $23.1$--$23.5\times$ BK Ratio, $N=18$). Survivorship bias depresses \code{Simulated\_Annealing}'s pooled SCV ($684.5$ on easier $372/630$ runs) relative to \code{SCV (Inst.)} ($794.8$ vs.\ $641.5$ for \code{Targeted\_SA}). Holm-corrected Wilcoxon tests on $F(S)$ confirm \code{Targeted\_SA} beats \code{Simulated\_Annealing} on 18/20 unique instances (0 losses) and \code{Pure\_ELS} beats \code{GA\_ELS} on 11/20 (0 losses), while \code{Canonical\_GA} and \code{Discrete\_PSO} achieve 0/630 feasibility.
+
+\begin{table*}[!t]
+\caption{Stage~A 7-Arm Benchmark at 50{,}000 Random-Start Evaluations ($4{,}410$ Runs, $N=20$ Inference / 20 Feasible Rows / $N=18$ Unique $\mathrm{BK}{>}0$; $\chi^2=95.90, p=1.80\times 10^{-18}, F_{\mathrm{ID}}=75.60, W_K=0.799, \text{CD}_{0.05}=2.015$; Section~\ref{sec:design} metrics, bold best).}
+\label{tab:stageA}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}l r c r r c r@{}}
+\toprule
+Arm & Rank & Feasible / 630 (Rate, 95\% Wilson CI) & SCV (Pool) & SCV (Inst.) & BK Ratio (Uni. / All) & Time \\
+\midrule
+\code{Pure\_ELS}            & \textbf{1.850} & 443 (70.3\% [66.6, 73.8])          & \textbf{449.0} & \textbf{456.8} & \textbf{10.4}$\times$ / \textbf{9.9}$\times$ & 26.9 s \\
+\code{Targeted\_SA}         & 1.900          & \textbf{569 (90.3\% [87.8, 92.4])} & 685.0          & 641.5          & 14.7$\times$ / 14.1$\times$                  & 27.3 s \\
+\code{Simulated\_Annealing} & 3.450          & 372 (59.0\% [55.2, 62.8])          & 684.5          & 794.8          & 18.0$\times$ / 17.7$\times$                  & \textbf{23.9 s} \\
+\code{HAGA}                 & 3.875          & 483 (76.7\% [73.2, 79.8])          & 1{,}043.0      & 1{,}098.8      & 23.1$\times$ / 22.8$\times$                  & 26.9 s \\
+\code{GA\_ELS}              & 3.925          & 495 (78.6\% [75.2, 81.6])          & 1{,}048.0      & 1{,}062.5      & 23.5$\times$ / 22.5$\times$                  & 27.5 s \\
+\code{Canonical\_GA}        & 6.000          & 0 (0.0\% [0.0, 0.6])               & --             & --             & -- / --                                      & 36.9 s \\
+\code{Discrete\_PSO}        & 7.000          & 0 (0.0\% [0.0, 0.6])               & --             & --             & -- / --                                      & 47.3 s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Table~\ref{tab:ablation} isolates individual hybrid mechanisms under 10 paired seeds ($101$--$110$) on \code{comp01}, \code{comp07}, and \code{comp12}. Three consistent findings emerge:
+\begin{enumerate}
+    \item \emph{Local search is mandatory for GA feasibility:} neither \code{Canonical\_GA} nor \code{GA\_APC} ever finds a hard-feasible timetable.
+    \item \emph{Violation targeting is causal:} holding the 50/50 swap--reassignment kernel and two-phase 70/30 schedule constant, \code{GA\_ELS} solves 10/10 seeds on \code{comp07} (median SCV $2{,}462.0$) while \code{GA\_ELS\_Random} solves $0/10$ (median $\mathrm{HCV}=13.5$); on \code{comp01}, targeting reduces median SCV by 18.7\% ($249.5$ vs.\ $307.0$).
+    \item \emph{Linear diversity APC adds no gain at 50k:} \code{HAGA} and \code{GA\_ELS} differ by $+2.6\%$ on \code{comp01} ($256.0$ vs.\ $249.5$) and split on \code{comp07} (conditional SCV $2{,}413.0$ over $8/10$ \code{HAGA} runs vs.\ $2{,}462.0$ over $10/10$ \code{GA\_ELS}; unconditional $F(S)$ median $2{,}570.0$ vs.\ $2{,}462.0$, $+4.4\%$). \code{HAGA} realizes mean $P_c=0.684$ on \code{comp01} ($0.683$ across all three ablation instances; $0.686$, $[0.56,0.95]$ over 30 Stage~A \code{comp01} seeds) vs.\ static $0.80$. An inline static control ($P_c=0.70, P_m=0.05$, \code{comp01} seeds $101$--$110$) scores SCV $254.5$ ($10/10$, IQR $76.2$) vs.\ \code{HAGA} $256.0$ (IQR $66.8$; $0.6\%$ gap). In the 7-cell \code{sensitivity-spanlaw} \code{comp01} sweep ($10$ seeds each, all $10/10$ feasible), the five $N_{\mathrm{pop}}=50$ APC variants overlap: $200.0$ ($P_{c,\min}=0.30$, IQR $57.2$), $256.0$ (baseline $0.40/0.10$, IQR $66.8$), $275.5$ ($P_{c,\min}=0.55$, IQR $65.2$), $271.0$ ($P_{m,\max}=0.05$, IQR $45.8$), and $249.5$ ($P_{m,\max}=0.20$, IQR $25.2$). Varying $N_{\mathrm{pop}}$ degrades SCV monotonically ($192.5$ [IQR $50.0$] at $30$, $256.0$ at $50$, $332.5$ [IQR $77.2$] at $100$) due to ELS budget dilution.
+\end{enumerate}
+
+\begin{table}[!t]
+\caption{Controlled Mechanism Ablation (Seeds 101--110, 50k Evals) and Static Control. $\mathrm{SCV}$ is conditional on feasible runs ($1$--$2$ runs on \code{comp12}); $\mathrm{HCV}$ is unconditional over all 10 seeds.}
+\label{tab:ablation}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.0pt}
+\begin{tabular}{@{}l l c r r@{}}
+\toprule
+Inst. & Arm / Control & Feas. & SCV (Cond.) & HCV (All 10) \\
+\midrule
+\multirow{6}{*}{\code{comp01}}
+& \code{Canonical\_GA}                    & 0/10  & --       & 41.0 \\
+& \code{GA\_APC} (APC only)               & 0/10  & --       & 51.0 \\
+& \code{GA\_ELS\_Random}                  & 10/10 & 307.0    & 0.0  \\
+& \code{GA\_ELS} ($P_c{=}0.80$)           & 10/10 & 249.5    & 0.0  \\
+& \code{HAGA} (APC, $\bar{P}_c{\approx}0.684$) & 10/10 & 256.0 & 0.0 \\
+& Static $P_c{=}0.70, P_m{=}0.05$         & 10/10 & 254.5    & 0.0  \\
+\midrule
+\multirow{5}{*}{\code{comp07}}
+& \code{Canonical\_GA}                    & 0/10  & --       & 259.5 \\
+& \code{GA\_APC}                          & 0/10  & --       & 285.0 \\
+& \code{GA\_ELS\_Random}                  & 0/10  & --       & 13.5  \\
+& \code{GA\_ELS}                          & 10/10 & 2{,}462.0& 0.0   \\
+& \code{HAGA}                             & 8/10  & 2{,}413.0& 0.0   \\
+\midrule
+\multirow{5}{*}{\code{comp12}}
+& \code{Canonical\_GA}                    & 0/10  & --       & 130.0 \\
+& \code{GA\_APC}                          & 0/10  & --       & 146.5 \\
+& \code{GA\_ELS\_Random}                  & 0/10  & --       & 9.0   \\
+& \code{GA\_ELS}                          & 2/10  & 1{,}942.5& 2.0   \\
+& \code{HAGA}                             & 1/10  & 1{,}473.0& 2.0   \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{fig1_nemenyi_cd_grid.pdf}
+\caption{Dem\v{s}ar critical difference diagrams across Stages~A--E ($N=20$ excluding \code{comp15}, $\alpha=0.05$; lower/left is better; bars link inseparable arms, $\Delta\text{rank}\le\text{CD}$; \code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}). Dropping the GA wrapper outperforms \code{GA\_ELS}; deeper budgets shift leadership from \code{Pure\_ELS} (Stage~B) to \code{Targeted\_SA} (Stages~C--E), with \code{Simulated\_Annealing} overtaking \code{Pure\_ELS} at 500k.}
+\label{fig1:nemenyi}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig2_reliability_quality_frontier.pdf}
+\caption{Reliability--quality frontier and budget scaling (\code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}, \code{Can.\ GA}=\code{Canonical\_GA}). (a) Random-start trajectories from 50k (Stage~A, hollow) to 200k (Stage~D, solid; omitting 0\%-feasible \code{Canonical\_GA}/\code{Discrete\_PSO} from (a)): \code{Pure\_ELS} stalls at $70.3\%$ feasibility while \code{Targeted\_SA} keeps $90.3\%$ and cuts SCV $685.0 \to 255.0$. (b) DSATUR scaling 50k--500k ($100.0\%$ feasible; IQR bars): \code{Canonical\_GA} makes zero progress ($748.0$), \code{Pure\_ELS} leads at 50k ($349.0$), and \code{Targeted\_SA} ($185.0$)/\code{Simulated\_Annealing} ($206.0$) overtake \code{Pure\_ELS} ($241.0$) by 200k--500k.}
+\label{fig2:frontier}
+\end{figure*}
+
+\subsection{Shared DSATUR Warm-Start (Stage B) and Scaling (Stages D, C, E)}
+Table~\ref{tab:scaling} orders Stages~B--E by budget and initialization (\textbf{B} 50k DSATUR [DS] $\to$ \textbf{D} 200k Random-Start [RS] $\to$ \textbf{C} 200k DS $\to$ \textbf{E} 500k DS), matching Figs.~\ref{fig1:nemenyi}(b--e),~\ref{fig2:frontier}(b), and~\ref{fig3:scaling}. The shared 50-schedule DSATUR pool elevates feasibility to $100.0\%$ ($630/630$ runs per arm, 95\% CI $[99.4,100.0]$) across every evaluated arm---including \code{Canonical\_GA} and hard instances \code{comp05} and \code{comp12}.
+
+At 50k DSATUR (Stage~B, $\chi^2=96.44, F_{\mathrm{ID}}=515.45, W_K=0.964$), greedy exploitation dominates: \code{Pure\_ELS} sweeps mean rank $1.000$ ($20/20$ instances, SCV $349.0$, $7.1\times$ BK Ratio), beating all three Wilcoxon-tested comparators (\code{GA\_ELS}, \code{Simulated\_Annealing}, \code{Targeted\_SA}; $p_{\mathrm{Holm}}\le 0.002$) while remaining within the Nemenyi $\alpha=0.05$ clique alongside \code{HAGA} and \code{GA\_ELS}. \code{Targeted\_SA} ranks fourth ($4.075$, SCV $647.0$) while annealing stays warm ($T \approx 0.67$), whereas \code{HAGA} ($2.350$, SCV $421.5$) and \code{GA\_ELS} ($2.650$, SCV $415.0$) remain inseparable ($\Delta\text{rank}=0.300 < \text{CD}_{0.05}=1.686$). Meanwhile, \code{Canonical\_GA} ends Stage~B at median SCV $748.0$, unchanged from the DSATUR pool at evaluation~50.
+
+Extending budgets to 200k--500k reverses this hierarchy:
+\begin{itemize}
+    \item \textbf{Stage~D (200k RS):} \code{Targeted\_SA} leads (rank $1.050$, $90.3\%$ feasible, SCV $255.0$, $4.7\times$ BK Ratio, $N=18$), beating \code{Pure\_ELS} on 19/20 instances ($p_{\mathrm{Holm}}\le 0.014$; tying on \code{comp07}) and \code{Simulated\_Annealing} on 15/20. \code{Pure\_ELS} stalls at its exact 50k feasibility ($443/630$, $70.3\%$), with survivorship bias lifting its raw pooled SCV ($263.0$ vs.\ \code{Simulated\_Annealing} $265.0$) even though \code{Simulated\_Annealing} has better \code{SCV (Inst.)} ($270.0$ vs.\ $279.2$).
+    \item \textbf{Stage~C (200k DS):} \code{Targeted\_SA} leads ($1.100$, SCV $250.0$, $4.4\times$ BK Ratio) ahead of \code{Pure\_ELS} ($2.300$, $265.0$), \code{Simulated\_Annealing} ($2.800$, $272.0$; where \code{Targeted\_SA} wins 17/20), and \code{GA\_ELS} ($3.800$, $303.0$). Only on the largest instances (\code{comp07}, 434 lectures; \code{comp20}, 390 lectures) does \code{Pure\_ELS} hold a 200k lead ($346.5$ vs.\ $377.0$ and $372.0$ vs.\ $427.0$, $p_{\mathrm{Holm}}<0.001$).
+    \item \textbf{Stage~E (500k DS):} With cooling completed ($\chi^2=53.46, p=1.46\times 10^{-11}, F_{\mathrm{ID}}=155.31, W_K=0.891$), \code{Targeted\_SA} sweeps $20/20$ instances ($1.000$, pooled SCV $185.0$, 21-row instance median $178.0$, $N=20$ median $184.5$, BK Ratio $3.4\times$; $p_{\mathrm{Holm}}\le 0.002$ vs.\ \code{Pure\_ELS}, $15/20$ wins vs.\ \code{Simulated\_Annealing}). Untargeted \code{Simulated\_Annealing} climbs to rank $2.050$ (SCV $206.0$, $3.7\times$ BK Ratio), beating \code{Pure\_ELS} ($3.250$, SCV $241.0$) on $18/20$ instances ($p_{\mathrm{Holm}}\le 0.007$; ties on \code{comp07}/\code{comp20}), while \code{Pure\_ELS} beats \code{GA\_ELS} ($3.700$, SCV $254.5$) on $12/20$ with 0 losses.
+\end{itemize}
+
+\begin{table*}[!t]
+\caption{Warm-Start (Stages~B, C, E; DS) and 200k Random-Start Scaling (Stage~D; RS), Ordered by Budget ($N=20$ Inference, $N=19$ DS / $N=18$ RS $\mathrm{BK}{>}0$ Unique Rows; $\text{CD}_{0.05/0.10}=1.049/0.935$ for $k{=}4$ Stages~D/C/E; Section~\ref{sec:design} metrics, bold stage best).}
+\label{tab:scaling}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}l l r c r r c r@{}}
+\toprule
+Stage & Arm & Rank & Feas.\ / 630 (Rate, 95\% CI) & SCV (Pool) & SCV (Inst.) & BK Ratio (Uni. / All) & Time \\
+\midrule
+\multirow{6}{*}{\shortstack[l]{\textbf{Stage B} (50k DS)\\$\chi^2{=}96.44, W_K{=}0.964$\\$\text{CD}_{0.05/0.10}{=}1.686/1.532$\\$p{=}2.96{\times}10^{-19}, F_{\mathrm{ID}}{=}515.5$}}
+& \code{Pure\_ELS}            & \textbf{1.000} & 630 (100.0\% [99.4, 100.0]) & \textbf{349.0} & \textbf{347.5} & \textbf{7.1}$\times$ / \textbf{6.6}$\times$ & 29.3 s \\
+& \code{HAGA}                 & 2.350          & 630 (100.0\% [99.4, 100.0]) & 421.5          & 418.5          & 9.0$\times$ / 8.2$\times$  & 29.7 s \\
+& \code{GA\_ELS}              & 2.650          & 630 (100.0\% [99.4, 100.0]) & 415.0          & 413.5          & 9.3$\times$ / 8.3$\times$  & 30.4 s \\
+& \code{Targeted\_SA}         & 4.075          & 630 (100.0\% [99.4, 100.0]) & 647.0          & 612.5          & 14.0$\times$ / 12.7$\times$& 30.5 s \\
+& \code{Simulated\_Annealing} & 4.950          & 630 (100.0\% [99.4, 100.0]) & 706.0          & 710.5          & 15.3$\times$ / 13.8$\times$& \textbf{26.1 s} \\
+& \code{Canonical\_GA}        & 5.975          & 630 (100.0\% [99.4, 100.0]) & 748.0          & 753.0          & 15.4$\times$ / 14.4$\times$& 38.4 s \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\textbf{Stage D} (200k RS)\\$\chi^2{=}45.42, W_K{=}0.757$\\$p{=}7.5{\times}10^{-10}, F_{\mathrm{ID}}{=}59.2$}}
+& \code{Targeted\_SA}         & \textbf{1.050} & \textbf{569} (90.3\% [87.8, 92.4]) & \textbf{255.0} & \textbf{259.0} & \textbf{4.7}$\times$ / \textbf{4.7}$\times$ & 108.1 s \\
+& \code{Simulated\_Annealing} & 2.300          & 496 (78.7\% [75.4, 81.7])          & 265.0          & 270.0          & 5.2$\times$ / 5.2$\times$  & \textbf{90.7 s} \\
+& \code{Pure\_ELS}            & 2.950          & 443 (70.3\% [66.6, 73.8])          & 263.0          & 279.2          & 5.6$\times$ / 5.6$\times$  & 105.9 s \\
+& \code{GA\_ELS}              & 3.700          & 511 (81.1\% [77.9, 84.0])          & 344.0          & 339.0          & 7.6$\times$ / 7.2$\times$  & 108.5 s \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\textbf{Stage C} (200k DS)\\$\chi^2{=}45.36, W_K{=}0.756$\\$p{=}7.8{\times}10^{-10}, F_{\mathrm{ID}}{=}58.9$}}
+& \code{Targeted\_SA}         & \textbf{1.100} & 630 (100.0\% [99.4, 100.0]) & \textbf{250.0} & \textbf{243.0} & \textbf{4.4}$\times$ / \textbf{4.3}$\times$ & 111.7 s \\
+& \code{Pure\_ELS}            & 2.300          & 630 (100.0\% [99.4, 100.0]) & 265.0          & 267.0          & 5.1$\times$ / 4.9$\times$  & 110.5 s \\
+& \code{Simulated\_Annealing} & 2.800          & 630 (100.0\% [99.4, 100.0]) & 272.0          & 262.5          & 5.3$\times$ / 5.1$\times$  & \textbf{93.1 s} \\
+& \code{GA\_ELS}              & 3.800          & 630 (100.0\% [99.4, 100.0]) & 303.0          & 302.5          & 6.3$\times$ / 5.8$\times$  & 111.4 s \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\textbf{Stage E} (500k DS)\\$\chi^2{=}53.46, W_K{=}0.891$\\$p{=}1.5{\times}10^{-11}, F_{\mathrm{ID}}{=}155.3$}}
+& \code{Targeted\_SA}         & \textbf{1.000} & 630 (100.0\% [99.4, 100.0]) & \textbf{185.0} & \textbf{178.0} & \textbf{3.4}$\times$ / \textbf{3.4}$\times$ & 225.6 s \\
+& \code{Simulated\_Annealing} & 2.050          & 630 (100.0\% [99.4, 100.0]) & 206.0          & 206.0          & 3.7$\times$ / 3.7$\times$  & \textbf{190.4 s} \\
+& \code{Pure\_ELS}            & 3.250          & 630 (100.0\% [99.4, 100.0]) & 241.0          & 241.5          & 4.6$\times$ / 4.5$\times$  & 225.2 s \\
+& \code{GA\_ELS}              & 3.700          & 630 (100.0\% [99.4, 100.0]) & 254.5          & 259.0          & 5.1$\times$ / 4.8$\times$  & 231.7 s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig3_budget_scaling_and_convergence.pdf}
+\caption{Budget scaling and 500k DSATUR convergence (\code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}). (a) Median $\mathrm{SCV}/\mathrm{BK}$ ratio (plotted as Best-Known Gap; $N=19^*$ DSATUR excluding \code{comp11} $\mathrm{BK}=0$ and \code{comp15}; $N=18$ Random-Start where \code{comp05} is $0/30$). (b--c) Best-so-far SCV (median and IQR across 30 seeds) on \code{comp01} and \code{comp07}; vertical markers show cooling completion ($T_{\min}=0.001$ at $114.9\text{k}$) and \code{GA\_ELS} Phase~2 transition ($350\text{k}\to 500\text{k}$). On \code{comp07}, \code{Targeted\_SA} overtakes \code{Pure\_ELS} at $\approx 272\text{k}$ ($270\text{k}$--$275\text{k}$).}
+\label{fig3:scaling}
+\end{figure*}
+
+\subsection{Soft-Constraint Component Breakdown}
+Fig.~\ref{fig4:scv} decomposes arithmetic mean SCV across feasible runs so component shares sum to $100\%$. In Stage~A (Fig.~\ref{fig4:scv}(a)), room-capacity overflow dominates GA hybrids---\code{GA\_ELS} (mean total SCV $1{,}179$) and \code{HAGA} ($1{,}180$) incur $57.1\%$ and $57.4\%$ capacity penalty (median $526.0$, $518.0$) vs.\ $29.2\%$ for \code{Pure\_ELS} (median $77.0$) and $35.1\%$ for \code{Targeted\_SA} ($168.0$), subject to Stage~A survivorship subsets ($59.0\%$--$90.3\%$). DSATUR room matching and deep budgets cut capacity share to $3.6\%$--$3.8\%$ for ELS/GA+ELS arms in Stage~B ($3.1\%$ \code{Canonical\_GA}, Fig.~\ref{fig4:scv}(b); warm \code{Simulated\_Annealing}/\code{Targeted\_SA} transiently reach $11.5\%$--$13.4\%$) and $2.2\%$--$3.0\%$ in Stage~E (Fig.~\ref{fig4:scv}(c); median $0.0$ across all arms; mean $6.39$ \code{Targeted\_SA} vs.\ $6.59$ \code{Simulated\_Annealing}). In Stage~E, \code{Targeted\_SA} reduces mean SCV to $215.2$ (vs.\ $234.6$ \code{Simulated\_Annealing}, $268.0$ \code{Pure\_ELS}, $282.6$ \code{GA\_ELS}), dominated by \emph{curriculum compactness} ($62.0\%$, median $112.0$), \emph{minimum working days} ($22.9\%$, median $35.0$), and \emph{room stability} ($12.1\%$, median $23.0$).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig4_scv_component_breakdown.pdf}
+\caption{Mean SCV breakdown over feasible runs in Stages~A, B, and~E (\code{Canonical\_GA}/\code{Discrete\_PSO} had 0 feasible Stage~A runs; \code{Std.\ SA}=\code{Simulated\_Annealing}, \code{Targ.\ SA}=\code{Targeted\_SA}, \code{Can.\ GA}=\code{Canonical\_GA}, \code{GA+ELS}=\code{GA\_ELS}). Stage~A reflects unequal feasible subsets ($59.0\%$--$90.3\%$). DSATUR and 500k cut room capacity from $57\%$ (\code{HAGA}/\code{GA\_ELS}, Stage~A) to $2$--$3\%$ (median $0.0$, Stage~E; after transient $11.5\%$--$13.4\%$ warm SA capacity in Stage~B), leaving \emph{curriculum compactness} ($57$--$62\%$) and \emph{minimum working days} ($22$--$24\%$) dominant.}
+\label{fig4:scv}
+\end{figure*}
+
+\subsection{Per-Instance Performance Across All 21 Instances}
+Table~\ref{tab:per_instance} and Fig.~\ref{fig5:perinst} detail all 21 instances across Stage~A (omitting $0\%$-feasible \code{Canonical\_GA}/\code{Discrete\_PSO}) and Stage~E. Under 50k random starts, \code{comp05} stays $0/30$ feasible ($\mathrm{HCV}=3$--$4$) and \code{comp12} reaches $1/30$--$16/30$; at 200k random starts (Stage~D, Fig.~\ref{fig5:perinst}(b)), \code{comp05} remains $0/30$ while \code{Targeted\_SA} reaches $16/30$ on \code{comp12} vs.\ $2/30$ (\code{Pure\_ELS}) and $5/30$ (\code{GA\_ELS}). Under Stage~E (500k DSATUR), every instance achieves $30/30$ feasibility, and \code{Targeted\_SA} leads all 21 rows (Fig.~\ref{fig5:perinst}(a)), nearing best-known optima on \code{comp11} ($3$ vs.\ $0$) and \code{comp01} ($10$ vs.\ $5$), beating \code{Pure\_ELS} by $24.0$--$74.0$ points across all 20 unique instances, and achieving paired-seed median reductions over \code{Simulated\_Annealing} of up to $54.0$ (\code{comp07}) and $53.5$ (\code{comp20}; marginal differences $50$ and $52$). Across all stages, \code{comp15} mirrors \code{comp03} identically.
+
+\begin{table*}[!t]
+\caption{Per-Instance Feasibility ($/30$) and Conditional Median SCV Across 21 Instances (Stage~A 50k RS vs.\ Stage~E 500k DSATUR; 0\%-feasible \code{Canonical\_GA}/\code{Discrete\_PSO} omitted). \code{Std.\ SA}=\code{Simulated\_Annealing}, \code{Targ.\ SA}=\code{Targeted\_SA}; \code{med.\ HCV} gives unconditional 30-seed median when Feas.$=0/30$. Bold marks lowest conditional SCV on unique rows (half-integers rounded to even); $^\dagger$duplicate of \code{comp03} (excluded from inference).}
+\label{tab:per_instance}
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{0.91}
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}l r c c c c c @{\quad} c c c c@{}}
+\toprule
+& & \multicolumn{5}{c}{Stage~A: 50k Random-Start --- Feas./30 (SCV or med.\ $\mathrm{HCV}$)} & \multicolumn{4}{c}{Stage~E: 500k DSATUR (30/30 Feas.) --- Med.\ SCV} \\
+\cmidrule(lr){3-7} \cmidrule(l){8-11}
+Inst. & BK & \code{Std.\ SA} & \code{Targ.\ SA} & \code{Pure\_ELS} & \code{GA\_ELS} & \code{HAGA} & \code{Std.\ SA} & \code{Targ.\ SA} & \code{Pure\_ELS} & \code{GA\_ELS} \\
+\midrule
+\code{comp01} & 5   & 30 (194)    & 30 (158)    & 30 (\textbf{105})   & 30 (259)    & 30 (259)    & 14  & \textbf{10}  & 56  & 36  \\
+\code{comp02} & 24  & 5 (1440)    & 28 (\textbf{1150})  & 3 (1173)    & 14 (2324)   & 8 (2304)    & 245 & \textbf{226} & 278 & 288 \\
+\code{comp03} & 64  & 6 (754)     & 27 (610)    & 14 (\textbf{435})   & 14 (983)    & 14 (1040)   & 192 & \textbf{178} & 232 & 230 \\
+\code{comp04} & 35  & 28 (620)    & 30 (492)    & 29 (\textbf{347})   & 30 (787)    & 30 (798)    & 130 & \textbf{118} & 162 & 180 \\
+\code{comp05} & 284 & 0 ($\mathrm{HCV}{=}4$) & 0 ($\mathrm{HCV}{=}3$) & 0 ($\mathrm{HCV}{=}4$) & 0 ($\mathrm{HCV}{=}4$) & 0 ($\mathrm{HCV}{=}4$) & 727 & \textbf{721} & 781 & 764 \\
+\code{comp06} & 27  & 19 (1492)   & 30 (1148)   & 27 (\textbf{828})   & 30 (1914)   & 30 (2052)   & 234 & \textbf{198} & 272 & 298 \\
+\code{comp07} & 6   & 15 (1999)   & 30 (1552)   & 28 (\textbf{1192})  & 30 (2432)   & 30 (2480)   & 270 & \textbf{220} & 271 & 330 \\
+\code{comp08} & 37  & 30 (721)    & 30 (634)    & 30 (\textbf{430})   & 30 (950)    & 30 (939)    & 154 & \textbf{138} & 186 & 207 \\
+\code{comp09} & 96  & 25 (620)    & 30 (559)    & 28 (\textbf{430})   & 30 (768)    & 30 (758)    & 214 & \textbf{191} & 248 & 264 \\
+\code{comp10} & 4   & 18 (1314)   & 30 (1039)   & 22 (\textbf{799})   & 30 (1670)   & 28 (1724)   & 208 & \textbf{176} & 242 & 265 \\
+\code{comp11} & 0   & 30 (116)    & 30 (88)     & 30 (\textbf{44})    & 30 (86)     & 30 (86)     & 4   & \textbf{3}   & 27  & 26  \\
+\code{comp12} & 294 & 3 (1271)    & 16 (1325)   & 2 (\textbf{1228})   & 3 (1736)    & 1 (1874)    & 615 & \textbf{606} & 668 & 687 \\
+\code{comp13} & 59  & 30 (714)    & 30 (648)    & 29 (\textbf{449})   & 30 (986)    & 30 (1014)   & 176 & \textbf{162} & 214 & 237 \\
+\code{comp14} & 51  & 30 (662)    & 30 (590)    & 30 (\textbf{385})   & 30 (792)    & 30 (822)    & 164 & \textbf{137} & 204 & 216 \\
+\code{comp15}$^\dagger$ & 62 & 6 (754) & 27 (610) & 14 (435) & 14 (983)   & 14 (1040)   & 192 & 178 & 232 & 230 \\
+\code{comp16} & 18  & 12 (1082)   & 30 (907)    & 25 (\textbf{644})   & 28 (1464)   & 25 (1402)   & 196 & \textbf{175} & 234 & 259 \\
+\code{comp17} & 56  & 20 (1018)   & 30 (858)    & 29 (\textbf{613})   & 30 (1369)   & 30 (1312)   & 233 & \textbf{214} & 272 & 290 \\
+\code{comp18} & 61  & 30 (308)    & 30 (295)    & 29 (\textbf{238})   & 30 (303)    & 30 (292)    & 156 & \textbf{154} & 194 & 190 \\
+\code{comp19} & 57  & 17 (835)    & 29 (635)    & 16 (\textbf{464})   & 26 (1140)   & 25 (1157)   & 206 & \textbf{194} & 249 & 248 \\
+\code{comp20} & 4   & 6 (2382)    & 24 (1972)   & 9 (\textbf{1515})   & 14 (3176)   & 16 (3185)   & 302 & \textbf{250} & 298 & 358 \\
+\code{comp21} & 74  & 12 (930)    & 28 (810)    & 19 (\textbf{672})   & 22 (1215)   & 22 (1314)   & 280 & \textbf{258} & 316 & 334 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig5_per_instance_profile.pdf}
+\caption{Per-instance behavior across unique benchmark problems ($N=20$; \code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}). (a) Stage~E (500k DSATUR): median SCV improvement of \code{Targeted\_SA} over \code{Pure\_ELS} ($20/20$ Holm-significant) and \code{Simulated\_Annealing} ($15/20$ Holm-significant; asterisks denote $p_{\mathrm{Holm}}\le 0.05$). (b) Stage~D (200k Random-Start) feasibility rates across all unique instances where at least one arm falls below $100\%$ feasibility; \code{comp05} remains $0/30$ across all arms without DSATUR seeding.}
+\label{fig5:perinst}
+\end{figure*}
+
+\section{Discussion}
+\label{sec:discussion}
+
+\subsection{Why Violation Targeting Is Causal}
+Once hard feasibility is reached ($\mathcal{K}_{\mathrm{hard}}=\emptyset$), untargeted moves sample uniformly over all $|\mathcal{E}|$ lectures---mostly perturbing satisfied courses. In an interactive 400-move diagnostic on a feasible \code{comp01} schedule from \code{GA\_ELS\_Random} ($\mathrm{SCV}=231$, $|\mathcal{K}_{\mathrm{soft}}|=144/160$), random moves found $1/400$ improving reassignments and $0/400$ improving swaps, vs.\ $4/400$ improving targeted swaps. Directed pooling concentrates search onto violated lectures (note $\mathcal{K}_{\mathrm{soft}}$ in Algorithm~\ref{alg:els} omits room capacity, matching Stage~E capacity means $6.39$ [\code{Targeted\_SA}] vs.\ $6.59$ [\code{Simulated\_Annealing}]), explaining \code{comp07}'s $10/10$ vs.\ $0/10$ feasibility split (via $\mathcal{K}_{\mathrm{hard}}$) and, with the $50/50$ vs.\ $70/30$ SA operator design, \code{Targeted\_SA}'s 18/20 Stage~A and 15/20--17/20 Stage~C--E wins over \code{Simulated\_Annealing}.
+
+\subsection{Why Linear Hamming-Diversity APC Shows No Measurable Gain at 50k}
+Across $[0.40,0.95]\times[0.01,0.10]$, linear APC never reliably beats static rates ($P_c=0.80, P_m=0.05$) at 50k or in ablation, and lies within $0.6\%$ ($256.0$ vs.\ $254.5$) of the inline $P_c=0.70, P_m=0.05$ control on \code{comp01} matched near its realized mean $P_c=0.684$. Two mechanisms explain this: selection and ELS ($\approx 88.7\%$ of evaluations) outweigh minor crossover/mutation shifts, while genotype Hamming distance on composite slots conflates room swaps with structural conflicts~\cite{sakal2023genotype}. Adaptive controllers thus require mean-matched static controls~\cite{lacerda2021systematic}.
+
+\subsection{GA Wrapper Overhead vs.\ DSATUR Feasibility Rescue}
+Two-point crossover on $(t_e|\mathcal{R}|+r_e)$ disrupts room/teacher consistency across parents: seeded with 50 feasible DSATUR schedules (median SCV $748.0$) in Stage~B, \code{Canonical\_GA} spends 49{,}950 evaluations and ends unchanged at $748.0$. In \code{GA\_ELS}/\code{HAGA}, spending Phase~1 ($70\%$ of $B_{\max}$) on 48-offspring GA updates ($\approx 16.1\%$ of Phase~1) and shallow 50-step ELS descents fragments trajectory depth before Phase~2's $30\%$ intensification, causing high Stage~A capacity overflow ($57\%$ vs.\ $29$--$35\%$) and Stage~E deficits ($254.5$ vs.\ $241.0$, $185.0$). Conversely, shared DSATUR seeding bypasses \code{comp05}/\code{comp12} traps and compresses Stage~B capacity share for ELS/GA+ELS arms to $3.6\%$--$3.8\%$ ($3.1\%$ \code{Canonical\_GA}, vs.\ $11.5\%$--$13.4\%$ for warm SA).
+
+\subsection{Mechanism of the Fixed-Cooling Budget-Regime Crossover}
+The crossover between \code{Pure\_ELS} (50k DS) and \code{Targeted\_SA} (200k--500k) stems from fixed cooling. Starting at $b_0=50$ (DSATUR) or $b_0=1$ (RS), $T(b)=\max(T_{\min}, T_0 \cdot 0.995^{\lfloor (b-b_0-1)/50 \rfloor})$ for $b>b_0$ reaches $T_{\min}=0.001$ after
+\begin{equation}
+\label{eq:ecool}
+B_{\mathrm{cool}} = b_0 + 50\left\lceil \frac{\ln(0.001/100)}{\ln(0.995)} \right\rceil = 114{,}900\text{ evaluations}
+\end{equation}
+($114{,}851$ RS). Because $T_0=100 \ll W_{\mathrm{hard}}=100{,}000$ and $\mathrm{SCV}\le 19{,}987$, $\mathrm{HCV}$-increasing moves give $\Delta F\ge 80{,}013$ (clamped at $\exp(-50)\approx 1.9\times 10^{-22}$). \code{Targeted\_SA} never climbs hard-conflict barriers; its random-start feasibility lead ($90.3\%$ vs.\ $70.3\%$) comes solely from neutral $\Delta\mathrm{HCV}=0$ / uphill-$\mathrm{SCV}$ traversal before plateauing at $569/630$ across Stages~A and~D. At $50\text{k}$, $T\approx 0.67$ still accepts soft uphill moves while \code{Pure\_ELS} ($F'<F$) descends faster (Fig.~\ref{fig3:scaling}(b--c)); above $114.9\text{k}$, SA sustains $\Delta F\le 0$ plateau walks while ELS stagnates---allowing untargeted \code{Simulated\_Annealing} ($206.0$) to pass \code{Pure\_ELS} ($241.0$) on 18/20 instances at 500k.
+
+\subsection{Explaining the $3.4\times$ Gap to State-of-the-Art}
+At 500k DSATUR, \code{Targeted\_SA} narrows its BK Ratio from $14.0\times$ (50k) and $4.4\times$ (200k) to $3.4\times$ (500k), yet trails specialized ITC~2007 solvers~\cite{muller2009itc2007,lu2010adaptive,bellio2016feature,song2021competition,ceschia2026revisiting} for three reasons: (1) unconstrained single-lecture reassignments/swaps lack Kempe-chain shifts and bipartite room matching; (2) Fig.~\ref{fig4:scv}(c) traces $62.0\%$ of residual SCV to \emph{curriculum compactness}, which needs coordinated curriculum--day moves; and (3) Python evaluation ($0.290\text{ ms}$ on \code{comp07}) limits 500k runs to $225.6\text{ s}$, whereas compiled solvers execute millions of delta evaluations~\cite{bellio2016feature,song2021competition}.
+
+\section{Threats to Validity}
+\label{sec:threats}
+
+\textbf{Construct validity.} Room capacity excess is soft ($+1$/student) and singleton curriculum days incur $+2$, verified against Müller's ITC~2007 reference~\cite{muller2009itc2007}; studies enforcing hard room capacities are incomparable. Weight $W_{\mathrm{hard}}=100{,}000$ dominates~\eqref{eq:scv_bound} ($\le 19{,}987$) across all 21 instances.
+
+\textbf{Internal validity.} Parity counts evaluations rather than runtime; evaluator refactoring shifted conflict-set order between pre-optimization \code{ablation-final-101} (8/10 \code{comp07} for \code{HAGA}) and Stage~A (30/30), while paired arms share identical code/seeds per stage. Four boundaries apply: (i) \code{Targeted\_SA} vs.\ \code{Simulated\_Annealing} pairs $50/50$ with-replacement against $70/30$ distinct-pair moves (\code{GA\_ELS} vs.\ \code{GA\_ELS\_Random} isolates violation targeting exactly); (ii) DSATUR gives trajectory arms the pool $\arg\min$ while GA arms keep all 50 schedules; (iii) fixed cooling ($B_{\mathrm{cool}}=114{,}900$) leaves 50k warm (budget-scaled $\alpha(B_{\max})$ could shift 50k ranks); and (iv) Static $P_c=0.70$ (recorded prior to evaluator refactoring alongside \code{ablation-final-101}), single-evaluation timings, and the 400-move check were inline \code{comp01} probes, and \code{HAGA} stopped at 50k.
+
+\textbf{External validity.} Python budgets up to 500k do not map directly onto CPU-timeout C++/Java entries~\cite{bellio2016feature,song2021competition}. Random-start failure on \code{comp05} ($0/30$) and sparse feasibility on \code{comp12} show dense timetables need constructive seeding. \code{Discrete\_PSO}~\cite{shami2022particle} serves purely as a non-LS lower bound, not memetic/repair PSO.
+
+\textbf{Conclusion validity.} Following Dem\v{s}ar~\cite{demsar2006statistical}, seeds pair within instances without cross-instance pooling; duplicate \code{comp15} is excluded ($N=20$ rank/Wilcoxon tests; $N=19$ DS / $N=18$ RS for $\mathrm{BK}{>}0$ ratios), while \code{SCV (Pool)} and \code{SCV (Inst.)} summarize all 21 rows ($20$ feasible in Stages~A/D). Divergent Stage~A/D feasibility ($59.0\%$--$90.3\%$) causes conditional SCV survivorship bias, so ranks and full-feasibility DSATUR stages remain decisive. Including $0\%$-feasible Stage~A controls (\code{Canonical\_GA}, \code{Discrete\_PSO}; $k=7$) widens $\text{CD}_{0.05}$ to $2.015$. All tables regenerate deterministically via \code{scripts/final\_stats.py} from archived JSON/CSV/Parquet records.
+
+\section{Conclusion}
+\label{sec:conclusion}
+Dismantling a hybrid adaptive GA across 15{,}750 main runs and 230 controls reveals how component bundling and single-budget testing misattribute efficacy: (1) under 50k budgets and \code{comp01} controls, linear Hamming-diversity APC adds no distinguishable gain over static rates; (2) violation targeting drives feasibility ($10/10$ vs.\ $0/10$ on \code{comp07}) and soft quality, whereas the 70/30 GA wrapper incurs higher conditional SCV than \code{Pure\_ELS} in every regime and trails \code{Targeted\_SA} across Stage~A and 200k--500k budgets (leading \code{Targeted\_SA} only at 50k warm-start prior to cooling, despite higher random-start feasibility than \code{Pure\_ELS}); (3) budget-accounted DSATUR lifts feasibility from $0.0$--$90.3\%$ to $100.0\%$ across all six DSATUR-tested arms; and (4) fixed cooling ($114{,}900$-evaluation horizon) induces a crossover where greedy \code{Pure\_ELS} sweeps 20/20 at 50k warm-start (mean rank $1.000$) while \code{Targeted\_SA} leads at 200k warm-start ($1.100$, $4.4\times$ BK Ratio) and sweeps 20/20 at 500k ($1.000$, SCV $185.0$, $3.4\times$). Pairing DSATUR and \code{Targeted\_SA} with Kempe-chain moves~\cite{lu2010adaptive,ceschia2026revisiting} and compiled delta evaluation addresses the $62\%$ compactness bottleneck.
+
+\section*{Funding}
+\pending{funding statement}
+
+\section*{Conflict of Interest}
+The authors declare no conflict of interest.
+
+\section*{Data Availability}
+Checksums, SHA-256 manifests, JSON/CSV and ZSTD Parquet run archives, statistical pipelines, and figure scripts will be released upon acceptance (\pending{archive DOI / repository URL}).
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}

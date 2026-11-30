@@ -1,0 +1,535 @@
+\documentclass[journal]{IEEEtran}
+
+\usepackage{iftex}
+\ifXeTeX
+  \renewcommand{\ttdefault}{lmtt}
+\else
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage[indonesian]{babel}
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{url}
+\usepackage{microtype}
+\usepackage{multirow}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\graphicspath{{.}{figures_v3/}{figures/}}
+
+\setlength{\textfloatsep}{8pt plus 2pt minus 2pt}
+\setlength{\dbltextfloatsep}{8pt plus 2pt minus 2pt}
+
+\addto\captionsindonesian{%
+  \renewcommand{\abstractname}{Abstrak}%
+  \renewcommand{\refname}{Daftar Pustaka}%
+  \renewcommand{\tablename}{Tabel}%
+  \renewcommand{\figurename}{Gambar}%
+}
+\renewcommand{\IEEEkeywordsname}{Kata Kunci}
+\floatname{algorithm}{Algoritma}
+\algrenewcommand\algorithmicrequire{\textbf{Masukan:}}
+
+\newcommand{\pending}[1]{\textcolor{red}{[MENUNGGU: #1]}}
+\newcommand{\code}[1]{\texttt{#1}}
+
+\begin{document}
+
+\title{Membongkar Algoritma Genetika Hibrida untuk Penjadwalan Perkuliahan Berbasis Kurikulum: Penargetan Pelanggaran, Penerimaan Metropolis, Inisialisasi Hangat, dan Titik Silang Rezim Anggaran}
+
+\author{Amri~Reza~Wahyudin
+        dan~Rohmat~Indra~Borman%
+\thanks{A. R. Wahyudin dan R. I. Borman berada pada Fakultas Teknik dan Ilmu Komputer, Universitas Teknokrat Indonesia, Bandar Lampung 35142, Indonesia (surel: amri\_reza\_wahyudin@teknokrat.ac.id).}%
+\thanks{Penulis korespondensi: Amri Reza Wahyudin.}%
+}
+
+\markboth{Pengajuan Jurnal, Vol.~XX, No.~X, 2026}%
+{Wahyudin dan Borman: Membongkar Algoritma Genetika Hibrida untuk CB-CTT}
+
+\maketitle
+
+\begin{abstract}
+Algoritma genetika (GA) hibrida untuk penjadwalan perkuliahan berbasis kurikulum (\emph{curriculum-based course timetabling}, CB-CTT) kerap menggabungkan kendali parameter adaptif, rekombinasi populasi, pencarian lokal, dan pembibitan konstruktif sehingga mengaburkan mekanisme yang benar-benar menentukan kelayakan (\emph{feasibility}) dan pelanggaran kendala lunak (\emph{soft constraint violations}, SCV)---serta apakah peringkat antarmetode tetap bertahan pada berbagai anggaran evaluasi. Penelitian ini membongkar GA adaptif hibrida (\code{HAGA}) pada 21 instansi CB-CTT ITC~2007 ($N=20$ instansi unik untuk inferensi, 30 \emph{seed} berpasangan) melalui lima tahap dengan anggaran 50.000--500.000 evaluasi di bawah inisialisasi acak maupun inisialisasi hangat (\emph{warm-start}) DSATUR bersama (15.750 eksekusi utama, ditambah 230 eksekusi kontrol ablasi, sensitivitas, dan kontrol statis). Empat temuan kausal terungkap. Pertama, pada anggaran 50k evaluasi, kendali parameter adaptif (APC) berbasis keragaman Hamming linier tidak memberikan keunggulan yang dapat dibedakan secara statistik dibandingkan pengaturan statis (selisih peringkat $\le 0{,}300$ terhadap \code{GA\_ELS}; SCV $256{,}0$ vs.\ $254{,}5$ terhadap kontrol statis $P_c=0{,}70, P_m=0{,}05$ 10-\emph{seed} pada \code{comp01}). Kedua, pada lingkungan ketetanggaan terarah pelanggaran yang identik, penghapusan populasi GA (\code{Pure\_ELS}, \emph{Elite Local Search} [ELS] rakus lintasan tunggal) mengungguli hibrida dua fase 70/30 (\code{GA\_ELS}) dalam SCV kondisional pada seluruh lima rezim, sedangkan pemasangan kernel dengan penerimaan Metropolis (\code{Targeted\_SA}) mengungguli \code{GA\_ELS} pada Tahap~A serta anggaran 200k--500k (peringkat Tahap~A: $1{,}850$ dan $1{,}900$ vs.\ $3{,}925$, $p<0{,}05$; hanya tertinggal dari \code{GA\_ELS} pada \emph{warm-start} 50k sebelum pendinginan selesai), meskipun \code{GA\_ELS} mempertahankan kelayakan awal-acak lebih tinggi daripada \code{Pure\_ELS}. Ketiga, inisialisasi DSATUR 50-jadwal bersama (dihitung di dalam anggaran) menaikkan kelayakan kendala kaku dari $0{,}0$--$90{,}3\%$ menjadi $100{,}0\%$ pada seluruh enam \emph{arm} yang diuji dengan DSATUR (tidak termasuk \code{Discrete\_PSO}), sekaligus menuntaskan \code{comp05} dan \code{comp12}. Keempat, pada jadwal pendinginan tetap yang mencapai $T_{\min}$ di 114.900 evaluasi, penskalaan anggaran membalikkan kepemimpinan: \code{Pure\_ELS} rakus menyapu bersih 20/20 instansi pada \emph{warm-start} 50k (peringkat $1{,}000$, SCV $349{,}0$ vs.\ \code{Targeted\_SA} $647{,}0$), sedangkan \code{Targeted\_SA} memimpin pada 200k dan menang 20/20 pada 500k (peringkat $1{,}000$, SCV $185{,}0$, rasio terhadap batas atas terbaik [$BK$] $3{,}4\times$), ketika \code{Simulated\_Annealing} tanpa penargetan juga menyalip \code{Pure\_ELS} ($2{,}050$ vs.\ $3{,}250$). Arsip memadukan manifes SHA-256 dengan JSON (Tahap~A--C, ablasi), CSV (sensitivitas), dan Apache Parquet berpemampatan Zstandard (ZSTD) (Tahap~D--E: $143$~MB pada 200k vs.\ $2{,}50$~GB JSON, $17{,}5$--$17{,}9\times$ lebih kecil; $243$~MB pada 500k).
+\end{abstract}
+
+\begin{IEEEkeywords}
+Penjadwalan perkuliahan berbasis kurikulum, algoritma genetika hibrida, ablasi terkendali, simulated annealing, inisialisasi hangat DSATUR, penskalaan anggaran, reprodusibilitas.
+\end{IEEEkeywords}
+
+\section{Pendahuluan}
+\label{sec:intro}
+Penjadwalan perkuliahan berbasis kurikulum (CB-CTT) menuntut penugasan kuliah ke ruang dan slot waktu yang memenuhi syarat operasional ketat---okupansi ruang, konflik dosen, konflik kurikulum, dan ketidaksediaan pengajar---sembari meminimalkan penalti berbobot atas kelebihan kapasitas ruang, kekurangan hari kerja minimum, ketidakstabilan ruang, serta jadwal kurikulum yang tidak kompak~\cite{mccollum2009setting,bonutti2012benchmarking}. Distandardisasi melalui Track~3 pada \emph{Second International Timetabling Competition} (ITC~2007), CB-CTT tetap menjadi tolok ukur utama bagi riset pencarian metaheuristik~\cite{ceschia2022educational,chen2021survey,bashab2023optimization}.
+
+Meskipun ratusan pemecah masalah telah dipublikasikan, perbandingan empiris algoritma evolusioner hibrida pada CB-CTT kerap terkendala dua perancu metodologis: penggabungan komponen (\emph{component bundling}) dan miopia anggaran tunggal (\emph{single-budget myopia}). Pertama, algoritma genetika (GA) hibrida umumnya menggabungkan seleksi populasi, pindah silang (\emph{crossover}), adaptasi parameter, pembibitan konstruktif, dan pencarian lokal, lalu menisbatkan keberhasilan kepada arsitektur secara keseluruhan~\cite{abdullah2007hybrid,rezaeipanah2021hybrid}. Mengaktifkan atau mematikan kendali adaptif maupun pencarian lokal sering menggeser laju parameter dasar atau mengalihkan porsi anggaran evaluasi~\cite{eiben1999parameter,lacerda2021systematic}, sehingga sulit memastikan apakah kelayakan berasal dari kalang evolusioner, adaptivitas, penargetan pelanggaran, atau sekadar porsi pendakian bukit (\emph{hill-climbing}).
+
+Kedua, tolok ukur metaheuristik sering membandingkan hibrida populasi dan pemecah lintasan pada satu anggaran evaluasi atau batas waktu komputasi tertentu saja~\cite{vinokurov2022optimal}. Pada anggaran ketat sebelum \emph{simulated annealing} (SA) mendingin, pencarian perbaikan-pertama yang rakus (\emph{greedy}) unggul lebih awal; pada anggaran yang lebih dalam, penurunan rakus mengalami stagnasi pada optimum lokal, sementara penerimaan langkah menaik Metropolis dan penelusuran langkah netral terus melepaskan diri dari jebakan struktural~\cite{kirkpatrick1983optimization,bellio2016feature}. Demikian pula, inisialisasi acak seragam memerangkap pencarian lokal rakus di cekungan tak layak pada instansi padat kendala sehingga mencampuradukkan kemampuan konstruksi awal dengan efektivitas pencarian~\cite{song2021competition}.
+
+Penelitian ini melakukan pembongkaran kausal sistematis terhadap algoritma genetika adaptif hibrida (\code{HAGA}) pada seluruh 21 instansi CB-CTT ITC~2007~\cite{bonutti2012benchmarking}. Dengan memperlakukan pemecah masalah sebagai hipotesis yang dapat diuji, kami mengupas satu per satu kendali parameter adaptif (APC), pembungkus GA, penargetan pelanggaran, penerimaan rakus versus Metropolis, inisialisasi acak versus DSATUR, serta penskalaan 50k--500k evaluasi pada 15.750 eksekusi utama ditambah 230 kontrol mekanisme (150 ablasi, 70 sensitivitas, dan 10 kontrol statis berpadanan rerata).
+
+Kontribusi penelitian ini mencakup lima hal:
+\begin{enumerate}
+    \item \textbf{Pembongkaran kausal hibrida GA:} Dengan memperkenalkan \code{Pure\_ELS} (ELS rakus lintasan tunggal, pemisahan Fase~1/2 0/100) dan \code{Targeted\_SA} (Metropolis di atas lingkungan ketetanggaan terarah pelanggaran yang sama), kami menunjukkan bahwa pembungkus GA dua fase 70/30 (\code{GA\_ELS}) menimbulkan SCV kondisional lebih tinggi daripada ELS lintasan tunggal pada seluruh lima rezim (dan tertinggal dari \code{Targeted\_SA} pada Tahap~A serta anggaran 200k--500k, hanya mengungguli \code{Targeted\_SA} pada \emph{warm-start} 50k), kendati \code{GA\_ELS} mempertahankan kelayakan awal-acak lebih tinggi daripada \code{Pure\_ELS}.
+    \item \textbf{Falsifikasi terikat atas APC berbasis keragaman:} Dengan parameter dasar setara, kontrol penargetan acak, penyapuan sensitivitas hukum rentang (\emph{span-law}), dan kontrol statis ($P_c=0{,}70, P_m=0{,}05$ pada \code{comp01}), APC berbasis keragaman Hamming linier tidak menambah perbaikan median yang terbedakan pada 50k evaluasi, sedangkan penargetan pelanggaran bersifat kausal ($10/10$ vs.\ $0/10$ layak pada \code{comp07}).
+    \item \textbf{Evaluasi adil inisialisasi hangat DSATUR bersama:} Pengurangan anggaran kolam DSATUR berkapasitas lunak 50-jadwal yang deterministik per pasangan $(\text{instansi},\text{seed})$ dari kuota setiap \emph{arm} menaikkan kelayakan kaku dari $0{,}0$--$90{,}3\%$ menjadi $100{,}0\%$ ($630/630$ eksekusi per \emph{arm}) pada seluruh enam \emph{arm} yang diuji dengan DSATUR (tidak termasuk \code{Discrete\_PSO}), menuntaskan \code{comp05} dan \code{comp12}.
+    \item \textbf{Titik silang rezim anggaran pada pendinginan tetap:} Di bawah jadwal pendinginan geometris SA tetap (horizon $114.900$ evaluasi pada DSATUR), \code{Pure\_ELS} rakus menang 20/20 instansi pada 50k sedangkan \code{Targeted\_SA} menang 20/20 pada 500k (SCV $185{,}0$, rasio terbaik $3{,}4\times$), ketika \code{Simulated\_Annealing} tanpa penargetan juga menyalip \code{Pure\_ELS}.
+    \item \textbf{Reprodusibilitas teraudit dan hemat penyimpanan:} Seluruh eksekusi menegakkan aturan ITC~2007 Müller~\cite{muller2009itc2007}, mengeluarkan duplikat \code{comp15} ($N=20$) dari inferensi~\cite{demsar2006statistical}, memeriksa \emph{hash} SHA-256 dataset, serta mengarsipkan lintasan beserta manifes SHA-256 dalam format JSON, CSV, dan Apache Parquet Zstandard (ZSTD) (Tabel~\ref{tab:stages}).
+\end{enumerate}
+
+\section{Tinjauan Pustaka}
+\label{sec:related}
+
+\subsection{Formulasi dan Tolok Ukur CB-CTT}
+Tolok ukur CB-CTT ITC~2007 memformalkan penjadwalan kuliah di bawah empat kendala kaku dan empat kendala lunak~\cite{mccollum2009setting,bonutti2012benchmarking}. Pemecah acuan kompetisi karya Müller~\cite{muller2009itc2007} memperlakukan kelebihan kapasitas ruang sebagai penalti \emph{lunak} ($+1$ per mahasiswa berlebih) dan memberi penalti pada setiap kuliah kurikulum terisolasi termasuk hari dengan kuliah tunggal ($+2$). Survei mutakhir~\cite{bettinelli2015survey,chen2021survey,bashab2023optimization,ceschia2022educational} menegaskan bahwa perbandingan lintas makalah sering terganggu oleh pergeseran formulasi terselubung, batas waktu perangkat keras yang tidak dilaporkan, dan pemilihan subset instansi parsial. Kami menambatkan perbandingan pada batas atas terbaik yang diketahui (\emph{best-known upper bounds}) yang dihimpun oleh Ceschia et al.~\cite{ceschia2022educational} dengan pengungkapan anggaran evaluasi secara eksplisit.
+
+\subsection{Metode Evolusioner Hibrida dan Pencarian Lokal}
+GA murni mengalami stagnasi di wilayah tak layak kaku pada lanskap penjadwalan karena pindah silang standar merusak struktur kelayakan~\cite{burke1995specialised,abdullah2007hybrid}. Oleh karena itu, pemecah evolusioner kompetitif mengadopsi desain memetik yang memadukan rekombinasi global dengan pencarian lokal pada peristiwa berkonflik~\cite{abdullah2007hybrid,qaurooni2011memetic,rezaeipanah2021hybrid,badoni2023exploration,han2025gradual,dunke2023matheuristic,qiu2026hybrid}. Di sisi lain, metode pencarian lokal lintasan tunggal---termasuk \emph{threshold acceptance}~\cite{geiger2010threshold}, pencarian tabu adaptif~\cite{lu2010adaptive}, SA tertala berbasis fitur~\cite{bellio2016feature}, SA berpenalti~\cite{sylejmani2022simulated}, pencarian multi-ketetanggaan terpandu kompetisi~\cite{song2021competition}, serta kajian ulang ketetanggaan CB-CTT tahun 2026~\cite{ceschia2026revisiting}---membentuk pembanding solusi tunggal terkuat pada ITC~2007. Heuristik pewarnaan graf konstruktif seperti DSATUR~\cite{brelaz1979new} lazim dipakai untuk membangkitkan jadwal layak, namun makalah jarang memperhitungkan biaya evaluasi kolam konstruktif ke dalam anggaran yang sama dengan pembanding tanpa \emph{warm-start}, dan studi memetik hampir tidak pernah menguji hibrida GA terhadap pencarian lokal tanpa populasi ataupun SA terarah pada distribusi ketetanggaan yang sama.
+
+\subsection{Kendali Parameter dan Ketepatan Statistik}
+Kendali parameter adaptif (APC) menyesuaikan laju pindah silang dan mutasi secara dinamis menggunakan umpan balik populasi seperti keragaman Hamming genotipe~\cite{goldberg1989genetic,eiben1999parameter,sakal2023genotype}. Sebagaimana diingatkan oleh Lacerda et al.~\cite{lacerda2021systematic} serta Vinokurov dan Buzdalov~\cite{vinokurov2022optimal}, hukum adaptif sering terancukan oleh pergeseran rerata laju parameter atau pengaturan anggaran tetap, sehingga menuntut kontrol statis berpadanan rerata dan penskalaan multi-anggaran. Berdasarkan protokol Dem\v{s}ar~\cite{demsar2006statistical}, instansi masalah (dengan mengeluarkan duplikat struktural \code{comp15}) merupakan unit statistik independen untuk uji omnibus Friedman, beda kritis Nemenyi, dan perbandingan berpasangan terkoreksi Holm.
+
+\section{Formulasi Masalah dan Kontrak Tolok Ukur}
+\label{sec:problem}
+
+\subsection{Kendala Resmi CB-CTT dan Objektif Leksikografis}
+Misalkan $\mathcal{E}$ menyatakan himpunan seluruh kuliah individual pada himpunan mata kuliah $\mathcal{C}$, $\mathcal{R}$ himpunan ruang berkapasitas $\mathrm{cap}(r)$, dan $\mathcal{T}=\{0,\dots,D\cdot P_d-1\}$ himpunan slot waktu pada $D$ hari dengan $P_d$ periode per hari. Setiap kuliah $e\in\mathcal{E}$ berasal dari mata kuliah $c(e)\in\mathcal{C}$ yang diajar oleh dosen $\tau(c)$ dengan jumlah peserta $s_c$, hari kerja minimum $m_c$, $\ell_c\ge 1$ kuliah, serta keanggotaan pada kurikulum $\mathcal{Q}(c)$ ($\mu_c=|\mathcal{Q}(c)|$). Suatu jadwal $S=\{(t_e,r_e)\}_{e\in\mathcal{E}}\in(\mathcal{T}\times\mathcal{R})^{|\mathcal{E}|}$ memasangkan setiap kuliah $e\in\mathcal{E}$ dengan pasangan slot waktu--ruang $(t_e,r_e)$.
+
+Pelanggaran kendala kaku ($\mathrm{HCV}(S)$) menjumlahkan empat hitungan pelanggaran eksak:
+\begin{enumerate}
+    \item \emph{Okupansi ruang:} $|\mathcal{E}| - |\{(t_e,r_e) : e\in\mathcal{E}\}|$;
+    \item \emph{Konflik dosen:} $|\mathcal{E}| - |\{(\tau(c(e)), t_e) : e\in\mathcal{E}\}|$;
+    \item \emph{Konflik kurikulum:} kelebihan kemunculan kurikulum sama pada satu slot waktu, $\sum_{e\in\mathcal{E}}\mu_{c(e)} - |\{(q, t_e) : e\in\mathcal{E},\, q\in\mathcal{Q}(c(e))\}|$;
+    \item \emph{Ketidaksediaan:} $\sum_{e\in\mathcal{E}}\mathbb{1}[(c(e),t_e)\text{ terlarang}]$.
+\end{enumerate}
+Jadwal $S$ dinyatakan layak-kaku jika dan hanya jika $\mathrm{HCV}(S)=0$. Mengikuti formulasi acuan ITC~2007 Müller~\cite{muller2009itc2007}, pelanggaran kendala lunak ($\mathrm{SCV}(S)$) menggabungkan empat penalti:
+\begin{enumerate}
+    \item \emph{Kapasitas ruang} ($w=1$): $\sum_{e\in\mathcal{E}}\max(0, s_{c(e)}-\mathrm{cap}(r_e))$;
+    \item \emph{Hari kerja minimum} ($w=5$): $\sum_{c\in\mathcal{C}} 5\max(0, m_c - d_c(S))$, dengan $d_c(S)$ menyatakan banyaknya hari berbeda saat mata kuliah $c$ dijadwalkan;
+    \item \emph{Kekompakan kurikulum} ($w=2$): 2 poin untuk setiap periode terisi pada satu hari--kurikulum yang tidak memiliki periode tetangga $p-1$ maupun $p+1$ terisi oleh kurikulum tersebut (termasuk hari dengan kuliah tunggal);
+    \item \emph{Stabilitas ruang} ($w=1$): $\sum_{c\in\mathcal{C}}\max(0, |R_c(S)|-1)$, dengan $R_c(S)$ menyatakan himpunan ruang berbeda yang digunakan oleh mata kuliah $c$.
+\end{enumerate}
+
+Fungsi objektif skalar pencarian dirumuskan sebagai
+\begin{equation}
+\label{eq:obj}
+F(S) = W_{\mathrm{hard}}\cdot \mathrm{HCV}(S) + \mathrm{SCV}(S), \qquad W_{\mathrm{hard}} = 100.000.
+\end{equation}
+Pada seluruh 21 instansi ITC~2007, setiap jadwal memenuhi batas atas kasus terburuk yang konservatif:
+\begin{align}
+\label{eq:scv_bound}
+\mathrm{SCV}(S) &\le \sum_{c\in\mathcal{C}}\Big[5\max(0,m_c-1) + (\ell_c-1) + 2\ell_c\mu_c \nonumber\\
+&\qquad\qquad + \ell_c \max\!\big(0,\, s_c - \min_{r\in\mathcal{R}}\mathrm{cap}(r)\big)\Big].
+\end{align}
+Perhitungan eksak~\eqref{eq:scv_bound} pada seluruh 21 instansi menghasilkan batas penalti non-kapasitas maksimum sebesar $3.906$ (\code{comp12}) dan batas total kasus terburuk $19.987$ (\code{comp02}) $\ll W_{\mathrm{hard}}=100.000$. Dengan demikian, $F(S)$ menegakkan dominasi leksikografis kelayakan kendala kaku atas kualitas lunak secara ketat pada setiap instansi.
+
+\subsection{Verifikasi Dataset dan Jangkar Instansi}
+Seluruh 21 berkas \code{.ctt} (\code{comp01}--\code{comp21}) identik bit-demi-bit (SHA-256) dengan cermin resmi ITC~2007 CB-CTT. Karena \code{comp15} (\code{Ing0203-1}) memetakan graf masalah yang identik dengan \code{comp03} (\code{Ing0304-1}; 72 mata kuliah, 251 kuliah, 16 ruang, 25 periode, 68 kurikulum, 382 ketidaksediaan) dan menghasilkan lintasan ber-\emph{seed} yang identik, \code{comp15} dipertahankan dalam tabel deskriptif tetapi dikeluarkan dari inferensi ($N=20$ instansi independen). Tabel~\ref{tab:instances} merinci dimensi dan batas atas terbaik yang diketahui ($\mathrm{BK}$) hasil kompilasi Ceschia et al.~\cite{ceschia2022educational}; \code{comp03} dan \code{comp15} mempertahankan catatan historis terpisah ($\mathrm{BK}=64$ vs.\ $62$, batas bawah $58$). Kedekatan terhadap $\mathrm{BK}$ diukur melalui rasio $\mathrm{SCV}/\mathrm{BK}$ (\emph{Rasio BK}; diplot sebagai \emph{Best-Known Gap} pada Gambar~\ref{fig3:scaling}(a)), dengan mengeluarkan \code{comp11} ($\mathrm{BK}=0$) dan \code{comp15} ($N=19$ baris DSATUR ber-$\mathrm{BK}>0$; $N=18$ baris awal-acak karena \code{comp05} berkelayakan $0/30$).
+
+\begin{table}[!t]
+\caption{Dimensi Suite Tolok Ukur CB-CTT ITC~2007 dan Batas Atas Terbaik yang Diketahui ($\mathrm{BK}$)~\cite{ceschia2022educational}. $^\dagger$Graf kendala duplikat dari \code{comp03} (batas bawah bersama $58$); dipertahankan secara deskriptif dan dikeluarkan dari inferensi.}
+\label{tab:instances}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{l r r r r r r r}
+\toprule
+Inst. & MK & Rg. & Per. & Kul. & Kur. & Tdk. & BK \\
+\midrule
+\code{comp01} & 30  & 6  & 30 & 160 & 14  & 53      & 5 \\
+\code{comp02} & 82  & 16 & 25 & 283 & 70  & 513     & 24 \\
+\code{comp03} & 72  & 16 & 25 & 251 & 68  & 382     & 64 \\
+\code{comp04} & 79  & 18 & 25 & 286 & 57  & 396     & 35 \\
+\code{comp05} & 54  & 9  & 36 & 152 & 139 & 771     & 284 \\
+\code{comp06} & 108 & 18 & 25 & 361 & 70  & 632     & 27 \\
+\code{comp07} & 131 & 20 & 25 & 434 & 77  & 667     & 6 \\
+\code{comp08} & 86  & 18 & 25 & 324 & 61  & 478     & 37 \\
+\code{comp09} & 76  & 18 & 25 & 279 & 75  & 405     & 96 \\
+\code{comp10} & 115 & 18 & 25 & 370 & 67  & 694     & 4 \\
+\code{comp11} & 30  & 5  & 45 & 162 & 13  & 94      & 0 \\
+\code{comp12} & 88  & 11 & 36 & 218 & 150 & 1.368   & 294 \\
+\code{comp13} & 82  & 19 & 25 & 308 & 66  & 468     & 59 \\
+\code{comp14} & 85  & 17 & 25 & 275 & 60  & 486     & 51 \\
+\code{comp15}$^\dagger$ & 72 & 16 & 25 & 251 & 68 & 382 & 62 \\
+\code{comp16} & 108 & 20 & 25 & 366 & 71  & 518     & 18 \\
+\code{comp17} & 99  & 17 & 25 & 339 & 70  & 548     & 56 \\
+\code{comp18} & 47  & 9  & 36 & 138 & 52  & 594     & 61 \\
+\code{comp19} & 74  & 16 & 25 & 277 & 66  & 475     & 57 \\
+\code{comp20} & 121 & 19 & 25 & 390 & 78  & 691     & 4 \\
+\code{comp21} & 94  & 18 & 25 & 327 & 78  & 463     & 74 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Algoritma dan Desain Eksperimen}
+\label{sec:design}
+
+\subsection{Representasi, Evaluasi Cepat, dan Lingkungan Eksekusi}
+Suatu jadwal dikodekan sebagai vektor bilangan bulat $\mathbf{x}\in\{0,\dots,|\mathcal{T}||\mathcal{R}|-1\}^{|\mathcal{E}|}$, dengan $x_e = t_e |\mathcal{R}| + r_e$. Untuk memungkinkan tolok ukur hingga 500.000 evaluasi tanpa mengubah semantik, \code{TimetablingProblem.evaluate()} dan pemindai pelanggaran memanfaatkan tabel pencarian datar serta masker $P_d$-bit per pasangan (kurikulum, hari) $m$ (kuliah terisolasi memenuhi \code{m \& \textasciitilde{}(m<<1) \& \textasciitilde{}(m>>1)}, menghindari pergeseran lintas hari). Kesetaraan eksak per bit telah diverifikasi terhadap validator independen \code{src/validator.py} pada seluruh 3.150 kromosom dari gelombang awal 5-\emph{arm} 50k (waktu eksekusi median $494{,}1$--$540{,}6\text{ s}$ sebelum optimasi). Pada komputer uji (AMD Ryzen 5 5600H, 12 CPU logis, Linux x86\_64, Python 3.12.13, NumPy 2.5.4, SciPy 1.18.1), pengukuran mikro sebaris mencatat $0{,}076\text{ ms}$ (\code{comp01}) dan $0{,}290\text{ ms}$ (\code{comp07}) per evaluasi, memangkas waktu eksekusi 50k pada lima \emph{arm} non-dasar menjadi $23{,}9$--$27{,}5\text{ s}$ (percepatan $\approx 19$--$21\times$).
+
+\subsection{Taksonomi Algoritma yang Dibongkar}
+Tabel~\ref{tab:arms} merangkum tujuh \emph{arm} utama dan tiga kontrol mekanisme. Seluruh \emph{arm} berbasis GA memakai ukuran populasi $N_{\mathrm{pop}}=50$, seleksi turnamen ($k_{\mathrm{tour}}=3$), pindah silang dua titik (menghasilkan dua keturunan per pasangan induk), mutasi seragam per gen, dan elitisme ($n_e=2$, mengevaluasi $48$ keturunan per generasi). Pada \code{HAGA} dan \code{GA\_APC}, keragaman Hamming genotipe berpasangan ternormalisasi
+\begin{equation}
+\label{eq:hamming}
+H = \frac{2}{N_{\mathrm{pop}}(N_{\mathrm{pop}}-1)}\sum_{i<j}\frac{1}{|\mathcal{E}|}\sum_{e=1}^{|\mathcal{E}|}\mathbb{1}[x_{i,e}\neq x_{j,e}]
+\end{equation}
+menggerakkan pengendali \emph{hukum rentang linier} (\emph{linear span-law}) rentang penuh:
+\begin{equation}
+\label{eq:spanlaw}
+P_c = 0{,}40 + 0{,}55\,H, \qquad P_m = 0{,}01 + 0{,}09\,(1-H),
+\end{equation}
+yang menelusuri batas parameter terkonfigurasi secara eksplisit alih-alih menjepitnya di sekitar laju dasar statis. \emph{Arm} GA non-APC meniadakan perhitungan $H$ dan memakai $P_c=0{,}80, P_m=0{,}05$ statis (kecuali kontrol statis berpadanan rerata $P_c=0{,}70, P_m=0{,}05$). Sebuah \emph{arm} \emph{particle swarm optimization} diskret tanpa kecepatan (\code{Discrete\_PSO}~\cite{shami2022particle}, yang mengambil sampel tiap gen dari terbaik pribadi, terbaik global, atau slot acak dengan peluang $0{,}40/0{,}40/0{,}20$, penimpaan partikel tanpa syarat, pembaruan \code{pbest}/\code{gbest} rakus, dan hanya inisialisasi acak) berperan murni sebagai batas bawah tanpa pencarian lokal (non-LS).
+
+Ketiga hibrida GA+ELS (\code{GA\_ELS}, \code{HAGA}, \code{GA\_ELS\_Random}) berjalan dalam dua fase berurutan dengan porsi intensifikasi akhir $0{,}30$:
+\begin{itemize}
+    \item \emph{Fase~1 ($0{,}70\,B_{\max}$ evaluasi pertama):} menjalankan evolusi GA generasional ($48$ keturunan) yang diikuti setiap generasi oleh penurunan ELS $50$-langkah pada $\max(2,\lfloor 0{,}10 N_{\mathrm{pop}}\rfloor)=5$ elit teratas ($250$ langkah ELS per generasi; sehingga $250/298=83{,}9\%$ evaluasi Fase~1 masuk ke ELS dan $16{,}1\%$ ke keturunan GA).
+    \item \emph{Fase~2 ($0{,}30\,B_{\max}$ evaluasi terakhir, mis.\ $350\text{k}\to 500\text{k}$ pada 500k):} beralih ke ELS lintasan tunggal tanpa henti dari elit terbaik sejauh ini dan mencatat hasilnya saat mencapai $B_{\max}$ (alokasi total: $\approx 11{,}3\%$ variasi GA, $\approx 88{,}7\%$ ELS).
+\end{itemize}
+Untuk memisahkan pembungkus GA dan penerimaan Metropolis secara bersih, dua \emph{arm} lintasan tunggal berjalan di atas Algoritma~\ref{alg:els}:
+\begin{itemize}
+    \item \code{Pure\_ELS} (pemisahan Fase~1/2 0/100): membuang populasi GA dan menjalankan langkah perbaikan-pertama ketat ($F(S')<F(S)$) hingga kuota $B_{\max}$ habis.
+    \item \code{Targeted\_SA}: memakai kernel usulan terarah pelanggaran 50/50 (Algoritma~\ref{alg:els}) yang identik dengan \code{Pure\_ELS}, mengganti penerimaan ketat dengan penerimaan Metropolis: menerima $\Delta F = F(S')-F(S) \le 0$ (mengizinkan langkah netral $\Delta F=0$), dan selebihnya menerima dengan peluang $\exp(-\min(\Delta F/\max(T,10^{-8}), 50))$ di bawah pendinginan geometris tetap $T_0=100{,}0, \alpha=0{,}995, T_{\min}=0{,}001$ ($50$ langkah per suhu)~\cite{kirkpatrick1983optimization}.
+\end{itemize}
+Pada inisialisasi acak, ketiga \emph{arm} lintasan (\code{Pure\_ELS}, \code{Targeted\_SA}, \code{Simulated\_Annealing}) membangkitkan dan mengevaluasi $1$ jadwal awal; pada \emph{warm-start} DSATUR ketiganya memilih jadwal terbaik dari kolam 50 jadwal bersama. Perlu dicatat bahwa \code{Simulated\_Annealing} mempertahankan operator dasar lama $70\%$ penugasan ulang / $30\%$ pertukaran pasangan berbeda (pengambilan tanpa pengembalian), sedangkan \code{Targeted\_SA} mengadopsi kernel $50/50$ dengan pengembalian milik Algoritma~\ref{alg:els} agar setara persis dengan \code{Pure\_ELS}, \code{GA\_ELS}, dan \code{HAGA}. Oleh karena itu, isolasi faktor tunggal yang tidak terancu berasal dari \code{GA\_ELS} melawan \code{GA\_ELS\_Random} (kernel $50/50$ identik), dianalisis berdampingan dengan \code{Targeted\_SA} melawan \code{Simulated\_Annealing}. Pada sumbu grafik ringkas dan Tabel~\ref{tab:per_instance}, \code{Simulated\_Annealing}, \code{Targeted\_SA}, \code{Canonical\_GA}, dan \code{GA\_ELS} disingkat sebagai \code{Standard SA} / \code{Std.\ SA}, \code{Targ.\ SA}, \code{Can.\ GA}, dan \code{GA+ELS}.
+
+\begin{table*}[!t]
+\caption{Matriks Pembongkaran Faktorial untuk \emph{Arm} Tolok Ukur dan Kontrol Mekanisme. Hibrida GA memakai pemisahan Fase~1/Fase~2 $70/30$ ($\approx 11\%/89\%$ evaluasi efektif GA/ELS); ELS rakus mensyaratkan $F'{<}F$, sedangkan SA menerima $\Delta F{\le}0$ atau Metropolis ($T_0{=}100,\alpha{=}0{,}995,T_{\min}{=}0{,}001$, $50$ langkah/$T$).}
+\label{tab:arms}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{1.6pt}
+\begin{tabular}{@{}l l c l l c l@{}}
+\toprule
+Arm / Kontrol & Wadah & APC & Usulan Ketetanggaan & Penerimaan & Fs.\ 1/2 & Peran Kausal \\
+\midrule
+\code{Canonical\_GA}       & GA (50)    & Tdk & Silang 2-titik + mut.\ ($0{,}80/0{,}05$) & Generasional ($n_e{=}2$)    & 100/0 & Batas bawah GA murni \\
+\code{Discrete\_PSO}       & Swarm (50) & Tdk & $0{,}40/0{,}40/0{,}20$ (\code{pbest}/\code{gbest}/acak) & Tanpa syarat (terbaik) & 100/0 & Batas swarm non-LS (RS) \\
+\code{Simulated\_Annealing}& Lintasan   & Tdk & Acak (70\% tug.\ ulang/30\% tukar berb.)& Metropolis ($\Delta F{\le}0$)& 0/100 & Dasar SA tanpa penargetan \\
+\code{Targeted\_SA}        & Lintasan   & Tdk & Kolam pelangg.\ (50/50 tug.\ ulang/tukar) & Metropolis ($\Delta F{\le}0$)& 0/100 & Metropolis + penargetan \\
+\code{Pure\_ELS}           & Lintasan   & Tdk & Kolam pelangg.\ (50/50 tug.\ ulang/tukar) & Perb.-1 ($F'{<}F$)        & 0/100 & Penargetan terpisah non-GA \\
+\code{GA\_ELS}             & GA (50)    & Tdk & 5 elit, 50 lkh.\ (kolam 50/50)           & Perb.-1 ($F'{<}F$)        & 70/30 & ELS memetik dua fase non-APC \\
+\code{HAGA}                & GA (50)    & Ya  & 5 elit, 50 lkh.\ (kolam 50/50)           & Perb.-1 ($F'{<}F$)        & 70/30 & Hibrida usulan penuh \\
+\midrule
+\code{GA\_APC}$^\ast$      & GA (50)    & Ya  & Silang + mut.\ \emph{span-law}, non-ELS  & Generasional ($n_e{=}2$)  & 100/0 & Ablasi: APC tanpa ELS \\
+\code{GA\_ELS\_Random}$^\ast$& GA (50)  & Tdk & 5 elit, 50 lkh.\ (50/50 acak)            & Perb.-1 ($F'{<}F$)        & 70/30 & Ablasi: ELS tanpa penargetan \\
+Statis $P_c{=}0{,}70^\dagger$& GA (50)  & Tdk & \code{GA\_ELS} ($P_c{=}0{,}70, P_m{=}0{,}05$) & Perb.-1 ($F'{<}F$)    & 70/30 & Kontrol APC berpadanan rerata \\
+\bottomrule
+\multicolumn{7}{@{}p{\textwidth}@{}}{\footnotesize \emph{Arm} populasi/swarm memakai $N_{\mathrm{pop}}{=}50$; Lintasan: lintasan tunggal ($1$ jadwal awal-acak, terbaik dari $50$ DSATUR). $^\ast$Ablasi 3-instansi (\code{comp01}, \code{comp07}, \code{comp12}; \emph{seed} 101--110, 50k eval). $^\dagger$Kontrol berpadanan rerata (\code{comp01}; \emph{seed} 101--110, 50k eval). RS: hanya awal-acak.}
+\end{tabular}
+\end{table*}
+
+\begin{algorithm}[!t]
+\caption{Kernel Usulan Terarah Pelanggaran dan Penerimaan}
+\label{alg:els}
+\begin{algorithmic}[1]
+\Require Jadwal $S$, batas lokal $B_{\mathrm{cap}}$ ($50$ Fase~1; $B_{\max}$ lainnya), anggaran total $B_{\max}$, $\tau_{\mathrm{ref}}=10$
+\State $s \gets 0$, $S^\star \gets S$, $\mathcal{K} \gets \emptyset$
+\While{$s < B_{\mathrm{cap}}$ dan total evaluasi $< B_{\max}$}
+    \If{$s \bmod \tau_{\mathrm{ref}} = 0$}
+        \State $\mathcal{K}_{\mathrm{hard}} \gets$ kuliah dalam pelanggaran kaku pada $S$
+        \If{$\mathcal{K}_{\mathrm{hard}} \neq \emptyset$}
+            \State $\mathcal{K} \gets \mathcal{K}_{\mathrm{hard}}$
+        \Else
+            \State $\mathcal{K}_{\mathrm{soft}} \gets$ kuliah kurang hari, ruang tak stabil, atau terisolasi pada hari--kurikulum \Comment{Tanpa kapasitas}
+            \State $\mathcal{K} \gets \mathcal{K}_{\mathrm{soft}}$
+        \EndIf
+    \EndIf
+    \State Ambil sampel $e \sim \mathrm{Uniform}(\mathcal{K})$ (gunakan $\mathcal{E}$ jika $\mathcal{K}=\emptyset$)
+    \State Peluang $0{,}5$: tugaskan ulang $e$ ke $(t,r)$ acak; selain itu tukar $e$ dengan $e'\in\mathcal{E}$ acak (dengan pengembalian)
+    \State Evaluasi $F(S')$ (1 evaluasi dikurangkan); $s \gets s + 1$
+    \If{$F(S')<F(S)$ (ELS) \textbf{atau} ($\Delta F \le 0$ atau $u < e^{-\min(\Delta F/\max(T,10^{-8}),50)}$ dengan $u{\sim}\mathrm{Uniform}(0,1)$, SA)}
+        \State $S \gets S'$; perbarui $S^\star$ jika $F(S') < F(S^\star)$
+    \EndIf
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Inisialisasi Hangat DSATUR Berkapasitas Lunak Bersama}
+Pada inisialisasi acak, defisit konstruksi awal dapat mengaburkan dinamika optimasi kendala lunak. Oleh sebab itu, kami mengevaluasi penginisialisasi konstruktif deterministik yang memperluas heuristik pewarnaan graf \emph{degree-of-saturation} (DSATUR) Brélaz~\cite{brelaz1979new} ke kapasitas ruang lunak. Per pasangan $(\text{instansi},\text{seed})$, $50$ \emph{seed} anak dari \code{SeedSequence([seed, idx])} ($0\le\text{idx}<50$) membangun $50$ jadwal: kuliah yang belum ditugaskan diurutkan secara leksikografis (menurun) berdasarkan jumlah slot waktu terlarang dinamis, derajat konflik, jumlah peserta $s_c$, dan pemecah seri ber-\emph{seed}; slot waktu dipilih untuk meminimalkan beban slot berjalan melalui cadangan empat tingkat (tanpa konflik + ruang kosong $\to$ tanpa konflik $\to$ ruang kosong $\to$ slot mana saja), dipadukan per slot waktu dengan pencocokan ruang rakus (ruang kosong terkecil yang muat untuk mata kuliah terbesar dahulu, atau ruang sisa/keseluruhan terbesar).
+
+Untuk menjaga paritas anggaran ketat, seluruh \emph{arm} pada tahap DSATUR berbagi kolam 50-jadwal yang persis sama per pasangan $(\text{instansi},\text{seed})$, memotong seluruh 50 evaluasi kolam dari $B_{\max}$, dan memulai dari seluruh 50 jadwal (\emph{arm} GA) atau $\arg\min$ kolam (\emph{arm} lintasan \code{Pure\_ELS}, \code{Targeted\_SA}, \code{Simulated\_Annealing}). Pada seluruh $630$ kolam $(\text{instansi},\text{seed})$ di evaluasi ke-50, $630/630$ kolam memuat jadwal layak-kaku ($\mathrm{HCV}=0$) dengan median SCV $748{,}0$ (jangkauan antarkuartil [IQR] $244{,}0$, rentang $251$--$1.635$).
+
+\subsection{Protokol Lima Tahap, Pengarsipan, dan Inferensi Statistik}
+Tabel~\ref{tab:stages} merangkum lima tahap pada seluruh 21 instansi ($15.750$ eksekusi, \emph{seed} berpasangan $101$--$130$) ditambah $230$ kontrol pada \emph{seed} $101$--$110$ ($150$ ablasi, $70$ sensitivitas, dan $10$ kontrol statis). Pemangkasan antar-tahap mengikuti bukti terverifikasi: \code{Discrete\_PSO} tidak memiliki dukungan DSATUR ($0\%$ kelayakan acak); \code{Canonical\_GA} mencatat kemajuan median nol pada Tahap~B ($748{,}0\to 748{,}0$); dan \code{HAGA} sebanding dengan \code{GA\_ELS} pada 50k.
+
+Arsip menyimpan manifes SHA-256 yang darinya \code{scripts/final\_stats.py} meregenerasi seluruh tabel secara deterministik dari JSON (Tahap~A--C, ablasi), CSV (sensitivitas), dan uji statis interaktif $P_c=0{,}70$ (\emph{seed} $101$--$110$). Karena JSON Tahap~C mencapai $2{,}50\text{ GB}$, Apache Parquet berpemampatan ZSTD (level~3) menyimpan larik lintasan Arrow serta metadata/kromosom pada kunci footer \code{haga\_run\_meta}, memampatkan Tahap~D menjadi $143\text{ MB}$ (reduksi $17{,}5\times$ GB/MB / $17{,}9\times$ GiB/MiB) dan Tahap~E menjadi $243\text{ MB}$.
+
+Inferensi mengikuti Dem\v{s}ar~\cite{demsar2006statistical}: median $F(S)$ dari 30 \emph{seed} per instansi membentuk $N=20$ blok independen (mengeluarkan \code{comp15}) bagi uji omnibus Friedman, Iman--Davenport $F_{\mathrm{ID}}$, konkordansi Kendall $W_K$, serta beda kritis (\emph{critical difference}, CD; $\alpha=0{,}05; 0{,}10$) Nemenyi, disertai uji peringkat-bertanda Wilcoxon berpasangan per instansi ($n=30$ \emph{seed} berpasangan per instansi, terkoreksi Holm lintas $m=20$ instansi unik per pasangan \emph{arm}) dan selang kepercayaan (\emph{confidence interval}, CI) Wilson $95\%$. Pada Tabel~\ref{tab:stageA} dan~\ref{tab:scaling}, \code{SCV (Pool)} adalah median SCV yang digabungkan dari seluruh eksekusi layak dari 630; \code{SCV (Inst.)} adalah median atas median SCV layak per instansi ($21$ baris DSATUR; $20$ baris awal-acak dengan \code{comp05} pada $0/30$); \code{BK Ratio (Uni./All)} melaporkan median $\mathrm{SCV}/\mathrm{BK}$ pada $N=19$ instansi unik ber-$\mathrm{BK}>0$ ($N=18$ awal-acak) bersama seluruh $20$/$19$ baris ber-$\mathrm{BK}>0$; dan \code{Waktu} melaporkan median waktu eksekusi dinding dalam detik. (Teks dan tabel memakai koma desimal EYD~V, sedangkan label sumbu grafik Gambar~\ref{fig1:nemenyi}--\ref{fig5:perinst} mengikuti konvensi titik desimal internasional.)
+
+\begin{table*}[!t]
+\caption{Ikhtisar Suite Eksperimen ($15.750$ Eksekusi Utama pada \emph{Seed} 101--130 Ditambah $230$ Kontrol Mekanisme pada \emph{Seed} 101--110; $0$ Gagal)}
+\label{tab:stages}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l l r c r r c r l@{}}
+\toprule
+Tahap & ID Eksperimen & $B_{\max}$ & Inis. & $k$ & Eks. & Format & Ukuran & Tujuan Analitis \\
+\midrule
+A & \code{main-v2-\{old5,new2\}-50k} & 50.000  & Acak   & 7 & 4.410 & JSON           & 1,10 GB & Dasar 7-\emph{arm} waktu-seragam \\
+B & \code{warmstart-dsatur-50k\{,-p2\}} & 50.000 & DSATUR & 6 & 3.780 & JSON          & 928 MB  & Pemulihan kelayakan \& peringkat DS \\
+C & \code{scaling-ws-200k}           & 200.000 & DSATUR & 4 & 2.520 & JSON           & 2,50 GB & Penskalaan DS melampaui pendinginan \\
+D & \code{scaling-rs-200k}           & 200.000 & Acak   & 4 & 2.520 & Parquet (ZSTD) & 143 MB  & Stagnasi acak (rasio $17{,}5$--$17{,}9\times$) \\
+E & \code{scaling-ws-500k}           & 500.000 & DSATUR & 4 & 2.520 & Parquet (ZSTD) & 243 MB  & Titik silang dalam \& kedekatan BK \\
+\midrule
+Abl. & \code{ablation-final-101}     & 50.000  & Acak   & 5 & 150   & JSON           & 30 MB   & Ablasi penargetan vs.\ APC (3 inst.) \\
+Sens.& \code{sensitivity-spanlaw}    & 50.000  & Acak   & 7 & 70    & CSV            & 112 KB  & Batas \emph{span-law} \& $N_{\mathrm{pop}}$ (\code{comp01}) \\
+Ktrl.& Statis $P_c{=}0{,}70, P_m{=}0{,}05$& 50.000 & Acak & 1 & 10    & Sebaris$^\dagger$& --     & Kontrol statis APC (\code{comp01}) \\
+\bottomrule
+\multicolumn{9}{@{}p{\textwidth}@{}}{\footnotesize \code{-p2} berarti \code{-part2} (\code{comp15}--\code{comp21}); \code{\{old5,new2\}} menggabungkan 5-\emph{arm} awal dengan 2 \emph{arm} terpisah. $^\dagger$Dijalankan interaktif dengan \code{GA\_ELS} pada \emph{seed} 101--110.}
+\end{tabular}
+\end{table*}
+
+\section{Hasil}
+\label{sec:results}
+
+\subsection{Tahap A (50k Awal-Acak) dan Ablasi Komponen Terkendali}
+Tabel~\ref{tab:stageA} merangkum tolok ukur 7-\emph{arm} 50k awal-acak (Tahap~A, $4.410$ eksekusi). Uji omnibus memisahkan antar-\emph{arm} secara kuat ($\chi^2=95{,}90$, $p=1{,}80\times 10^{-18}$, $F_{\mathrm{ID}}=75{,}60$, $W_K=0{,}799$; $\text{CD}_{0{,}05}=2{,}015$, $\text{CD}_{0{,}10}=1{,}840$; Gambar~\ref{fig1:nemenyi}(a)). Penambahan dua \emph{arm} terpisah membalik hierarki hibrida: \code{Pure\_ELS} (peringkat rerata $1{,}850$) dan \code{Targeted\_SA} ($1{,}900$) menempati dua posisi teratas, sedangkan \code{GA\_ELS} ($3{,}925$) dan \code{HAGA} ($3{,}875$) tertinggal di belakang \code{Simulated\_Annealing} tanpa penargetan ($3{,}450$). Baik \code{Pure\_ELS} maupun \code{Targeted\_SA} mengungguli \code{GA\_ELS} secara signifikan pada $\alpha=0{,}05$ ($\Delta\text{peringkat}=2{,}075$ dan $2{,}025 > 2{,}015$), dan \code{Pure\_ELS} juga mengungguli \code{HAGA} ($\Delta\text{peringkat}=2{,}025$), sedangkan selisih \code{HAGA} dan \code{GA\_ELS} sangat kecil ($\Delta\text{peringkat}=0{,}050$).
+
+Pemisahan keandalan dari SCV kondisional memperlihatkan profil komplementer antar-\emph{arm} terpisah (Gambar~\ref{fig2:frontier}(a)): \code{Targeted\_SA} memimpin kelayakan awal-acak sebesar $90{,}3\%$ ($569/630$, 95\% CI $[87{,}8;\,92{,}4]$), mengungguli \code{Simulated\_Annealing} ($59{,}0\%$, $372/630$) sebesar $31{,}3$ poin persentase, sedangkan \code{Pure\_ELS} menghasilkan jadwal layak berpenalti terendah (SCV $449{,}0$ vs.\ $684{,}5$--$685{,}0$ SA dan $1.043{,}0$--$1.048{,}0$ GA; Rasio BK $10{,}4\times$ vs.\ $23{,}1$--$23{,}5\times$, $N=18$). Bias kesintasan (\emph{survivorship bias}) menekan SCV gabungan \code{Simulated\_Annealing} ($684{,}5$ pada $372/630$ eksekusi yang lebih mudah) relatif terhadap \code{SCV (Inst.)} ($794{,}8$ vs.\ $641{,}5$ untuk \code{Targeted\_SA}). Uji Wilcoxon terkoreksi Holm pada $F(S)$ mengonfirmasi \code{Targeted\_SA} mengungguli \code{Simulated\_Annealing} pada 18/20 instansi unik (0 kekalahan) dan \code{Pure\_ELS} mengungguli \code{GA\_ELS} pada 11/20 (0 kekalahan), sementara \code{Canonical\_GA} dan \code{Discrete\_PSO} mencatat kelayakan 0/630.
+
+\begin{table*}[!t]
+\caption{Tolok Ukur 7-\emph{Arm} Tahap~A pada 50.000 Evaluasi Awal-Acak ($4.410$ Eksekusi, Inferensi $N=20$ / 20 Baris Layak / $N=18$ Unik $\mathrm{BK}{>}0$; $\chi^2=95{,}90, p=1{,}80\times 10^{-18}, F_{\mathrm{ID}}=75{,}60, W_K=0{,}799, \text{CD}_{0{,}05}=2{,}015$; metrik Bagian~\ref{sec:design}, cetak tebal terbaik).}
+\label{tab:stageA}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}l r c r r c r@{}}
+\toprule
+Arm & Peringkat & Layak / 630 (Laju, 95\% Wilson CI) & SCV (Pool) & SCV (Inst.) & Rasio BK (Uni. / All) & Waktu \\
+\midrule
+\code{Pure\_ELS}            & \textbf{1,850} & 443 (70,3\% [66,6; 73,8])          & \textbf{449,0} & \textbf{456,8} & \textbf{10,4}$\times$ / \textbf{9,9}$\times$ & 26,9 s \\
+\code{Targeted\_SA}         & 1,900          & \textbf{569 (90,3\% [87,8; 92,4])} & 685,0          & 641,5          & 14,7$\times$ / 14,1$\times$                  & 27,3 s \\
+\code{Simulated\_Annealing} & 3,450          & 372 (59,0\% [55,2; 62,8])          & 684,5          & 794,8          & 18,0$\times$ / 17,7$\times$                  & \textbf{23,9 s} \\
+\code{HAGA}                 & 3,875          & 483 (76,7\% [73,2; 79,8])          & 1.043,0        & 1.098,8        & 23,1$\times$ / 22,8$\times$                  & 26,9 s \\
+\code{GA\_ELS}              & 3,925          & 495 (78,6\% [75,2; 81,6])          & 1.048,0        & 1.062,5        & 23,5$\times$ / 22,5$\times$                  & 27,5 s \\
+\code{Canonical\_GA}        & 6,000          & 0 (0,0\% [0,0; 0,6])               & --             & --             & -- / --                                      & 36,9 s \\
+\code{Discrete\_PSO}        & 7,000          & 0 (0,0\% [0,0; 0,6])               & --             & --             & -- / --                                      & 47,3 s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+Tabel~\ref{tab:ablation} mengisolasi masing-masing mekanisme hibrida dengan 10 \emph{seed} berpasangan ($101$--$110$) pada \code{comp01}, \code{comp07}, dan \code{comp12}. Tiga temuan konsisten muncul:
+\begin{enumerate}
+    \item \emph{Pencarian lokal wajib untuk kelayakan GA:} baik \code{Canonical\_GA} maupun \code{GA\_APC} tidak pernah menemukan satu pun jadwal layak-kaku.
+    \item \emph{Penargetan pelanggaran bersifat kausal:} dengan menjaga kernel pertukaran--penugasan ulang 50/50 serta jadwal dua fase 70/30 tetap konstan, \code{GA\_ELS} menuntaskan 10/10 \emph{seed} pada \code{comp07} (median SCV $2.462{,}0$) sedangkan \code{GA\_ELS\_Random} menuntaskan $0/10$ (median $\mathrm{HCV}=13{,}5$); pada \code{comp01}, penargetan memangkas median SCV sebesar $18{,}7\%$ ($249{,}5$ vs.\ $307{,}0$).
+    \item \emph{APC keragaman linier tidak memberi tambahan berarti pada 50k:} \code{HAGA} dan \code{GA\_ELS} hanya berselisih $+2{,}6\%$ pada \code{comp01} ($256{,}0$ vs.\ $249{,}5$) dan terbelah pada \code{comp07} (SCV kondisional $2.413{,}0$ pada $8/10$ \code{HAGA} vs.\ $2.462{,}0$ pada $10/10$ \code{GA\_ELS}; median tak kondisional $F(S)$ $2.570{,}0$ vs.\ $2.462{,}0$, $+4{,}4\%$). \code{HAGA} merealisasikan rerata $P_c=0{,}684$ pada \code{comp01} ($0{,}683$ pada seluruh tiga instansi ablasi; $0{,}686$, rentang $[0{,}56;\,0{,}95]$ pada 30 \emph{seed} Tahap~A \code{comp01}) dibandingkan $0{,}80$ statis. Kontrol statis sebaris ($P_c=0{,}70, P_m=0{,}05$, \emph{seed} $101$--$110$ \code{comp01}) mencatat SCV $254{,}5$ ($10/10$, IQR $76{,}2$) vs.\ \code{HAGA} $256{,}0$ (IQR $66{,}8$; selisih $0{,}6\%$). Pada penyapuan 7-sel \code{sensitivity-spanlaw} \code{comp01} ($10$ \emph{seed} tiap sel, seluruhnya $10/10$ layak), lima varian APC dengan $N_{\mathrm{pop}}=50$ saling tumpang tindih: $200{,}0$ ($P_{c,\min}=0{,}30$, IQR $57{,}2$), $256{,}0$ (dasar $P_{c,\min}=0{,}40, P_{m,\max}=0{,}10$, IQR $66{,}8$), $275{,}5$ ($P_{c,\min}=0{,}55$, IQR $65{,}2$), $271{,}0$ ($P_{m,\max}=0{,}05$, IQR $45{,}8$), dan $249{,}5$ ($P_{m,\max}=0{,}20$, IQR $25{,}2$). Kenaikan $N_{\mathrm{pop}}$ memperburuk SCV secara monoton ($192{,}5$ [IQR $50{,}0$] pada $30$, $256{,}0$ pada $50$, $332{,}5$ [IQR $77{,}2$] pada $100$) akibat pengenceran kedalaman ELS.
+\end{enumerate}
+
+\begin{table}[!t]
+\caption{Ablasi Mekanisme Terkendali (\emph{Seed} 101--110, 50k Eval.) dan Kontrol Statis. $\mathrm{SCV}$ bersifat kondisional atas eksekusi layak ($1$--$2$ eksekusi pada \code{comp12}); $\mathrm{HCV}$ tak kondisional atas seluruh 10 \emph{seed}.}
+\label{tab:ablation}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{@{}l l c r r@{}}
+\toprule
+Inst. & Arm / Kontrol & Layak & SCV (Kond.) & HCV (10) \\
+\midrule
+\multirow{6}{*}{\code{comp01}}
+& \code{Canonical\_GA}                    & 0/10  & --       & 41,0 \\
+& \code{GA\_APC} (hanya APC)              & 0/10  & --       & 51,0 \\
+& \code{GA\_ELS\_Random}                  & 10/10 & 307,0    & 0,0  \\
+& \code{GA\_ELS} ($P_c{=}0{,}80$)         & 10/10 & 249,5    & 0,0  \\
+& \code{HAGA} (APC, $\bar{P}_c{\approx}0{,}684$) & 10/10 & 256,0 & 0,0 \\
+& Statis $0{,}70/0{,}05$                  & 10/10 & 254,5    & 0,0  \\
+\midrule
+\multirow{5}{*}{\code{comp07}}
+& \code{Canonical\_GA}                    & 0/10  & --       & 259,5 \\
+& \code{GA\_APC}                          & 0/10  & --       & 285,0 \\
+& \code{GA\_ELS\_Random}                  & 0/10  & --       & 13,5  \\
+& \code{GA\_ELS}                          & 10/10 & 2.462,0  & 0,0   \\
+& \code{HAGA}                             & 8/10  & 2.413,0  & 0,0   \\
+\midrule
+\multirow{5}{*}{\code{comp12}}
+& \code{Canonical\_GA}                    & 0/10  & --       & 130,0 \\
+& \code{GA\_APC}                          & 0/10  & --       & 146,5 \\
+& \code{GA\_ELS\_Random}                  & 0/10  & --       & 9,0   \\
+& \code{GA\_ELS}                          & 2/10  & 1.942,5  & 2,0   \\
+& \code{HAGA}                             & 1/10  & 1.473,0  & 2,0   \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.90\textwidth]{fig1_nemenyi_cd_grid.pdf}
+\caption{Diagram beda kritis Dem\v{s}ar pada Tahap~A--E ($N=20$ tanpa \code{comp15}, $\alpha=0{,}05$; peringkat lebih rendah/kiri lebih baik; garis menghubungkan \emph{arm} yang tidak terbedakan secara signifikan, $\Delta\text{peringkat}\le\text{CD}$; \code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}). \emph{Arm} lintasan tunggal mengungguli \code{GA\_ELS}; anggaran lebih dalam menggeser pimpinan dari \code{Pure\_ELS} (Tahap~B) ke \code{Targeted\_SA} (Tahap~C--E), dengan \code{Simulated\_Annealing} turut menyalip \code{Pure\_ELS} pada 500k.}
+\label{fig1:nemenyi}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig2_reliability_quality_frontier.pdf}
+\caption{Batas keandalan--kualitas dan penskalaan anggaran (\code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}, \code{Can.\ GA}=\code{Canonical\_GA}). (a) Lintasan awal-acak dari 50k (Tahap~A, berongga) ke 200k (Tahap~D, padat; \code{Canonical\_GA}/\code{Discrete\_PSO} berkelayakan 0\% dihilangkan dari panel (a)): \code{Pure\_ELS} stagnan pada kelayakan $70{,}3\%$ sedangkan \code{Targeted\_SA} menjaga $90{,}3\%$ dan menekan SCV $685{,}0 \to 255{,}0$. (b) Penskalaan DSATUR 50k--500k ($100{,}0\%$ layak; bilah IQR): \code{Canonical\_GA} mencatat kemajuan nol ($748{,}0$), \code{Pure\_ELS} memimpin pada 50k ($349{,}0$), lalu \code{Targeted\_SA} ($185{,}0$) dan \code{Simulated\_Annealing} ($206{,}0$) menyalip \code{Pure\_ELS} ($241{,}0$) pada 200k--500k.}
+\label{fig2:frontier}
+\end{figure*}
+
+\subsection{Inisialisasi Hangat DSATUR Bersama (Tahap B) dan Penskalaan (Tahap D, C, E)}
+Tabel~\ref{tab:scaling} mengurutkan Tahap~B--E berdasarkan anggaran dan inisialisasi (\textbf{B} 50k DSATUR [DS] $\to$ \textbf{D} 200k Awal-Acak [RS] $\to$ \textbf{C} 200k DS $\to$ \textbf{E} 500k DS), sejalan dengan Gambar~\ref{fig1:nemenyi}(b--e),~\ref{fig2:frontier}(b), dan~\ref{fig3:scaling}. Kolam DSATUR 50-jadwal bersama mengangkat kelayakan menjadi $100{,}0\%$ ($630/630$ eksekusi per \emph{arm}, 95\% CI $[99{,}4;\,100{,}0]$) pada seluruh \emph{arm} yang dievaluasi---termasuk \code{Canonical\_GA} serta instansi sulit \code{comp05} dan \code{comp12}.
+
+Pada 50k DSATUR (Tahap~B, $\chi^2=96{,}44, F_{\mathrm{ID}}=515{,}45, W_K=0{,}964$), eksploitasi rakus mendominasi: \code{Pure\_ELS} menyapu peringkat rerata $1{,}000$ (memimpin $20/20$ instansi, SCV $349{,}0$, Rasio BK $7{,}1\times$), mengalahkan seluruh tiga pembanding uji Wilcoxon (\code{GA\_ELS}, \code{Simulated\_Annealing}, \code{Targeted\_SA}; $p_{\mathrm{Holm}}\le 0{,}002$) sembari tetap berada dalam klik Nemenyi $\alpha=0{,}05$ bersama \code{HAGA} dan \code{GA\_ELS}. \code{Targeted\_SA} berada di peringkat keempat ($4{,}075$, SCV $647{,}0$) karena pendinginan masih hangat ($T \approx 0{,}67$), sedangkan \code{HAGA} ($2{,}350$, SCV $421{,}5$) dan \code{GA\_ELS} ($2{,}650$, SCV $415{,}0$) tidak terpisahkan ($\Delta\text{peringkat}=0{,}300 < \text{CD}_{0{,}05}=1{,}686$). Sementara itu, \code{Canonical\_GA} mengakhiri Tahap~B pada median SCV $748{,}0$, tidak berubah dari kolam DSATUR di evaluasi ke-50.
+
+Perluasan anggaran menjadi 200k--500k membalikkan peringkat tersebut:
+\begin{itemize}
+    \item \textbf{Tahap~D (200k RS):} \code{Targeted\_SA} memimpin (peringkat $1{,}050$, $90{,}3\%$ layak, SCV $255{,}0$, Rasio BK $4{,}7\times$, $N=18$), mengalahkan \code{Pure\_ELS} pada 19/20 instansi ($p_{\mathrm{Holm}}\le 0{,}014$; seri pada \code{comp07}) dan \code{Simulated\_Annealing} pada 15/20. \code{Pure\_ELS} tertahan di kelayakan 50k-nya ($443/630$, $70{,}3\%$), dengan bias kesintasan membuat SCV gabungannya tampak lebih rendah ($263{,}0$ vs.\ \code{Simulated\_Annealing} $265{,}0$) padahal \code{SCV (Inst.)} \code{Simulated\_Annealing} lebih unggul ($270{,}0$ vs.\ $279{,}2$).
+    \item \textbf{Tahap~C (200k DS):} \code{Targeted\_SA} unggul ($1{,}100$, SCV $250{,}0$, Rasio BK $4{,}4\times$) atas \code{Pure\_ELS} ($2{,}300$, $265{,}0$), \code{Simulated\_Annealing} ($2{,}800$, $272{,}0$; \code{Targeted\_SA} menang 17/20), dan \code{GA\_ELS} ($3{,}800$, $303{,}0$). Hanya pada dua instansi terbesar (\code{comp07}, 434 kuliah; \code{comp20}, 390 kuliah) \code{Pure\_ELS} masih unggul di 200k ($346{,}5$ vs.\ $377{,}0$ dan $372{,}0$ vs.\ $427{,}0$, $p_{\mathrm{Holm}}<0{,}001$).
+    \item \textbf{Tahap~E (500k DS):} Setelah pendinginan tuntas ($\chi^2=53{,}46, p=1{,}46\times 10^{-11}, F_{\mathrm{ID}}=155{,}31, W_K=0{,}891$), \code{Targeted\_SA} menyapu bersih $20/20$ instansi ($1{,}000$, SCV gabungan $185{,}0$, median 21-baris $178{,}0$, median $N=20$ $184{,}5$, Rasio BK $3{,}4\times$; $p_{\mathrm{Holm}}\le 0{,}002$ vs.\ \code{Pure\_ELS}, menang $15/20$ vs.\ \code{Simulated\_Annealing}). \code{Simulated\_Annealing} tanpa penargetan naik ke peringkat $2{,}050$ (SCV $206{,}0$, Rasio BK $3{,}7\times$), mengungguli \code{Pure\_ELS} ($3{,}250$, SCV $241{,}0$) pada $18/20$ instansi ($p_{\mathrm{Holm}}\le 0{,}007$; seri pada \code{comp07}/\code{comp20}), sedangkan \code{Pure\_ELS} mengungguli \code{GA\_ELS} ($3{,}700$, SCV $254{,}5$) pada $12/20$ tanpa kekalahan.
+\end{itemize}
+
+\begin{table*}[!t]
+\caption{Inisialisasi Hangat (Tahap~B, C, E; DS) dan Penskalaan Awal-Acak 200k (Tahap~D; RS), Diurutkan per Anggaran (Inferensi $N=20$, $N=19$ DS / $N=18$ RS Baris Unik $\mathrm{BK}{>}0$; $\text{CD}_{0{,}05/0{,}10}=1{,}049/0{,}935$ untuk $k{=}4$ Tahap~D/C/E; metrik Bagian~\ref{sec:design}, cetak tebal terbaik per tahap).}
+\label{tab:scaling}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.6pt}
+\begin{tabular}{@{}l l r c r r c r@{}}
+\toprule
+Tahap & Arm & Peringkat & Layak / 630 (Laju, 95\% CI) & SCV (Pool) & SCV (Inst.) & Rasio BK (Uni. / All) & Waktu \\
+\midrule
+\multirow{6}{*}{\shortstack[l]{\textbf{Tahap B} (50k DS)\\$\chi^2{=}96{,}44, W_K{=}0{,}964$\\$\text{CD}_{0{,}05/0{,}10}{=}1{,}686/1{,}532$\\$p{=}2{,}96{\times}10^{-19}, F_{\mathrm{ID}}{=}515{,}5$}}
+& \code{Pure\_ELS}            & \textbf{1,000} & 630 (100,0\% [99,4; 100,0]) & \textbf{349,0} & \textbf{347,5} & \textbf{7,1}$\times$ / \textbf{6,6}$\times$ & 29,3 s \\
+& \code{HAGA}                 & 2,350          & 630 (100,0\% [99,4; 100,0]) & 421,5          & 418,5          & 9,0$\times$ / 8,2$\times$  & 29,7 s \\
+& \code{GA\_ELS}              & 2,650          & 630 (100,0\% [99,4; 100,0]) & 415,0          & 413,5          & 9,3$\times$ / 8,3$\times$  & 30,4 s \\
+& \code{Targeted\_SA}         & 4,075          & 630 (100,0\% [99,4; 100,0]) & 647,0          & 612,5          & 14,0$\times$ / 12,7$\times$& 30,5 s \\
+& \code{Simulated\_Annealing} & 4,950          & 630 (100,0\% [99,4; 100,0]) & 706,0          & 710,5          & 15,3$\times$ / 13,8$\times$& \textbf{26,1 s} \\
+& \code{Canonical\_GA}        & 5,975          & 630 (100,0\% [99,4; 100,0]) & 748,0          & 753,0          & 15,4$\times$ / 14,4$\times$& 38,4 s \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\textbf{Tahap D} (200k RS)\\$\chi^2{=}45{,}42, W_K{=}0{,}757$\\$p{=}7{,}5{\times}10^{-10}, F_{\mathrm{ID}}{=}59{,}2$}}
+& \code{Targeted\_SA}         & \textbf{1,050} & \textbf{569} (90,3\% [87,8; 92,4]) & \textbf{255,0} & \textbf{259,0} & \textbf{4,7}$\times$ / \textbf{4,7}$\times$ & 108,1 s \\
+& \code{Simulated\_Annealing} & 2,300          & 496 (78,7\% [75,4; 81,7])          & 265,0          & 270,0          & 5,2$\times$ / 5,2$\times$  & \textbf{90,7 s} \\
+& \code{Pure\_ELS}            & 2,950          & 443 (70,3\% [66,6; 73,8])          & 263,0          & 279,2          & 5,6$\times$ / 5,6$\times$  & 105,9 s \\
+& \code{GA\_ELS}              & 3,700          & 511 (81,1\% [77,9; 84,0])          & 344,0          & 339,0          & 7,6$\times$ / 7,2$\times$  & 108,5 s \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\textbf{Tahap C} (200k DS)\\$\chi^2{=}45{,}36, W_K{=}0{,}756$\\$p{=}7{,}8{\times}10^{-10}, F_{\mathrm{ID}}{=}58{,}9$}}
+& \code{Targeted\_SA}         & \textbf{1,100} & 630 (100,0\% [99,4; 100,0]) & \textbf{250,0} & \textbf{243,0} & \textbf{4,4}$\times$ / \textbf{4,3}$\times$ & 111,7 s \\
+& \code{Pure\_ELS}            & 2,300          & 630 (100,0\% [99,4; 100,0]) & 265,0          & 267,0          & 5,1$\times$ / 4,9$\times$  & 110,5 s \\
+& \code{Simulated\_Annealing} & 2,800          & 630 (100,0\% [99,4; 100,0]) & 272,0          & 262,5          & 5,3$\times$ / 5,1$\times$  & \textbf{93,1 s} \\
+& \code{GA\_ELS}              & 3,800          & 630 (100,0\% [99,4; 100,0]) & 303,0          & 302,5          & 6,3$\times$ / 5,8$\times$  & 111,4 s \\
+\midrule
+\multirow{4}{*}{\shortstack[l]{\textbf{Tahap E} (500k DS)\\$\chi^2{=}53{,}46, W_K{=}0{,}891$\\$p{=}1{,}5{\times}10^{-11}, F_{\mathrm{ID}}{=}155{,}3$}}
+& \code{Targeted\_SA}         & \textbf{1,000} & 630 (100,0\% [99,4; 100,0]) & \textbf{185,0} & \textbf{178,0} & \textbf{3,4}$\times$ / \textbf{3,4}$\times$ & 225,6 s \\
+& \code{Simulated\_Annealing} & 2,050          & 630 (100,0\% [99,4; 100,0]) & 206,0          & 206,0          & 3,7$\times$ / 3,7$\times$  & \textbf{190,4 s} \\
+& \code{Pure\_ELS}            & 3,250          & 630 (100,0\% [99,4; 100,0]) & 241,0          & 241,5          & 4,6$\times$ / 4,5$\times$  & 225,2 s \\
+& \code{GA\_ELS}              & 3,700          & 630 (100,0\% [99,4; 100,0]) & 254,5          & 259,0          & 5,1$\times$ / 4,8$\times$  & 231,7 s \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig3_budget_scaling_and_convergence.pdf}
+\caption{Penskalaan anggaran dan konvergensi DSATUR 500k (\code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}). (a) Median rasio $\mathrm{SCV}/\mathrm{BK}$ (diplot sebagai \emph{Best-Known Gap}; $N=19^*$ DSATUR tanpa \code{comp11} $\mathrm{BK}=0$ dan \code{comp15}; $N=18$ Awal-Acak karena \code{comp05} $0/30$). (b--c) SCV terbaik sejauh ini (median dan IQR pada 30 \emph{seed}) untuk \code{comp01} dan \code{comp07}; garis vertikal menandai batas pendinginan ($T_{\min}=0{,}001$ di $114{,}9\text{k}$) serta transisi Fase~2 \code{GA\_ELS} ($350\text{k}\to 500\text{k}$). Pada \code{comp07}, \code{Targeted\_SA} menyalip \code{Pure\_ELS} di sekitar $\approx 272\text{k}$ ($270\text{k}$--$275\text{k}$).}
+\label{fig3:scaling}
+\end{figure*}
+
+\subsection{Dekomposisi Komponen Kendala Lunak}
+Gambar~\ref{fig4:scv} menguraikan rerata aritmetika SCV pada eksekusi layak agar persentase komponen berjumlah $100\%$. Pada Tahap~A (Gambar~\ref{fig4:scv}(a)), kelebihan kapasitas ruang mendominasi hibrida GA---\code{GA\_ELS} (rerata total SCV $1.179$) dan \code{HAGA} ($1.180$) menanggung $57{,}1\%$ dan $57{,}4\%$ penalti kapasitas (median $526{,}0$ dan $518{,}0$) vs.\ $29{,}2\%$ untuk \code{Pure\_ELS} (median $77{,}0$) dan $35{,}1\%$ untuk \code{Targeted\_SA} ($168{,}0$), tunduk pada subset kesintasan Tahap~A ($59{,}0\%$--$90{,}3\%$). Pencocokan ruang DSATUR dan anggaran dalam menekan porsi kapasitas menjadi $3{,}6\%$--$3{,}8\%$ bagi \emph{arm} ELS/GA+ELS pada Tahap~B ($3{,}1\%$ \code{Canonical\_GA}, Gambar~\ref{fig4:scv}(b); \code{Simulated\_Annealing}/\code{Targeted\_SA} hangat naik sementara ke $11{,}5\%$--$13{,}4\%$) dan $2{,}2\%$--$3{,}0\%$ pada Tahap~E (Gambar~\ref{fig4:scv}(c); median $0{,}0$ pada semua \emph{arm}; rerata $6{,}39$ \code{Targeted\_SA} vs.\ $6{,}59$ \code{Simulated\_Annealing}). Pada Tahap~E, \code{Targeted\_SA} menekan rerata SCV menjadi $215{,}2$ (vs.\ $234{,}6$ \code{Simulated\_Annealing}, $268{,}0$ \code{Pure\_ELS}, $282{,}6$ \code{GA\_ELS}), yang terutama didominasi oleh \emph{kekompakan kurikulum} ($62{,}0\%$, median $112{,}0$), \emph{hari kerja minimum} ($22{,}9\%$, median $35{,}0$), dan \emph{stabilitas ruang} ($12{,}1\%$, median $23{,}0$).
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig4_scv_component_breakdown.pdf}
+\caption{Rerata uraian SCV pada eksekusi layak Tahap~A, B, dan~E (\code{Canonical\_GA}/\code{Discrete\_PSO} mencatat 0 layak di Tahap~A; \code{Std.\ SA}=\code{Simulated\_Annealing}, \code{Targ.\ SA}=\code{Targeted\_SA}, \code{Can.\ GA}=\code{Canonical\_GA}, \code{GA+ELS}=\code{GA\_ELS}). Tahap~A mencerminkan subset layak tak setara ($59{,}0\%$--$90{,}3\%$). DSATUR dan 500k menekan kapasitas ruang dari $57\%$ (\code{HAGA}/\code{GA\_ELS}, Tahap~A) menjadi $2$--$3\%$ (median $0{,}0$, Tahap~E; setelah lonjakan transien $11{,}5\%$--$13{,}4\%$ SA hangat di Tahap~B), menyisakan \emph{kekompakan kurikulum} ($57$--$62\%$) dan \emph{hari kerja minimum} ($22$--$24\%$) sebagai penentu utama.}
+\label{fig4:scv}
+\end{figure*}
+
+\subsection{Kinerja Per Instansi pada Seluruh 21 Instansi}
+Tabel~\ref{tab:per_instance} dan Gambar~\ref{fig5:perinst} merinci seluruh 21 instansi pada Tahap~A (mengeluarkan \code{Canonical\_GA}/\code{Discrete\_PSO} yang $0\%$ layak) dan Tahap~E. Pada awal-acak 50k, \code{comp05} bertahan $0/30$ layak ($\mathrm{HCV}=3$--$4$) dan \code{comp12} mencapai $1/30$--$16/30$; pada awal-acak 200k (Tahap~D, Gambar~\ref{fig5:perinst}(b)), \code{comp05} tetap $0/30$ sementara \code{Targeted\_SA} mencapai $16/30$ pada \code{comp12} vs.\ $2/30$ (\code{Pure\_ELS}) dan $5/30$ (\code{GA\_ELS}). Pada Tahap~E (500k DSATUR), setiap instansi mencapai kelayakan $30/30$, dan \code{Targeted\_SA} memimpin seluruh 21 baris (Gambar~\ref{fig5:perinst}(a)), mendekati optimum terbaik pada \code{comp11} ($3$ vs.\ $0$) dan \code{comp01} ($10$ vs.\ $5$), mengungguli \code{Pure\_ELS} sebesar $24{,}0$--$74{,}0$ poin di seluruh 20 instansi unik, serta mencatat penurunan median berpasangan-\emph{seed} atas \code{Simulated\_Annealing} hingga $54{,}0$ (\code{comp07}) dan $53{,}5$ (\code{comp20}; selisih marginal $50$ dan $52$). Pada seluruh tahap, \code{comp15} mencerminkan \code{comp03} secara identik.
+
+\begin{table*}[!t]
+\caption{Kelayakan ($/30$) dan Median SCV Kondisional Per Instansi pada 21 Instansi (Tahap~A 50k RS vs.\ Tahap~E 500k DSATUR; \code{Canonical\_GA}/\code{Discrete\_PSO} berkelayakan 0\% dihilangkan). \code{Std.\ SA}=\code{Simulated\_Annealing}, \code{Targ.\ SA}=\code{Targeted\_SA}; \code{med.\ HCV} adalah median 30-\emph{seed} tak kondisional saat Layak$=0/30$. Cetak tebal menandai SCV kondisional terendah pada baris unik (tengah-bulat dibulatkan ke genap); $^\dagger$duplikat \code{comp03} (dikeluarkan dari inferensi).}
+\label{tab:per_instance}
+\centering
+\scriptsize
+\renewcommand{\arraystretch}{0.91}
+\setlength{\tabcolsep}{3.2pt}
+\begin{tabular}{@{}l r c c c c c @{\quad} c c c c@{}}
+\toprule
+& & \multicolumn{5}{c}{Tahap~A: 50k Awal-Acak --- Layak/30 (SCV atau med.\ $\mathrm{HCV}$)} & \multicolumn{4}{c}{Tahap~E: 500k DSATUR (30/30 Layak) --- Med.\ SCV} \\
+\cmidrule(lr){3-7} \cmidrule(l){8-11}
+Inst. & BK & \code{Std.\ SA} & \code{Targ.\ SA} & \code{Pure\_ELS} & \code{GA\_ELS} & \code{HAGA} & \code{Std.\ SA} & \code{Targ.\ SA} & \code{Pure\_ELS} & \code{GA\_ELS} \\
+\midrule
+\code{comp01} & 5   & 30 (194)    & 30 (158)    & 30 (\textbf{105})   & 30 (259)    & 30 (259)    & 14  & \textbf{10}  & 56  & 36  \\
+\code{comp02} & 24  & 5 (1440)    & 28 (\textbf{1150})  & 3 (1173)    & 14 (2324)   & 8 (2304)    & 245 & \textbf{226} & 278 & 288 \\
+\code{comp03} & 64  & 6 (754)     & 27 (610)    & 14 (\textbf{435})   & 14 (983)    & 14 (1040)   & 192 & \textbf{178} & 232 & 230 \\
+\code{comp04} & 35  & 28 (620)    & 30 (492)    & 29 (\textbf{347})   & 30 (787)    & 30 (798)    & 130 & \textbf{118} & 162 & 180 \\
+\code{comp05} & 284 & 0 ($\mathrm{HCV}{=}4$) & 0 ($\mathrm{HCV}{=}3$) & 0 ($\mathrm{HCV}{=}4$) & 0 ($\mathrm{HCV}{=}4$) & 0 ($\mathrm{HCV}{=}4$) & 727 & \textbf{721} & 781 & 764 \\
+\code{comp06} & 27  & 19 (1492)   & 30 (1148)   & 27 (\textbf{828})   & 30 (1914)   & 30 (2052)   & 234 & \textbf{198} & 272 & 298 \\
+\code{comp07} & 6   & 15 (1999)   & 30 (1552)   & 28 (\textbf{1192})  & 30 (2432)   & 30 (2480)   & 270 & \textbf{220} & 271 & 330 \\
+\code{comp08} & 37  & 30 (721)    & 30 (634)    & 30 (\textbf{430})   & 30 (950)    & 30 (939)    & 154 & \textbf{138} & 186 & 207 \\
+\code{comp09} & 96  & 25 (620)    & 30 (559)    & 28 (\textbf{430})   & 30 (768)    & 30 (758)    & 214 & \textbf{191} & 248 & 264 \\
+\code{comp10} & 4   & 18 (1314)   & 30 (1039)   & 22 (\textbf{799})   & 30 (1670)   & 28 (1724)   & 208 & \textbf{176} & 242 & 265 \\
+\code{comp11} & 0   & 30 (116)    & 30 (88)     & 30 (\textbf{44})    & 30 (86)     & 30 (86)     & 4   & \textbf{3}   & 27  & 26  \\
+\code{comp12} & 294 & 3 (1271)    & 16 (1325)   & 2 (\textbf{1228})   & 3 (1736)    & 1 (1874)    & 615 & \textbf{606} & 668 & 687 \\
+\code{comp13} & 59  & 30 (714)    & 30 (648)    & 29 (\textbf{449})   & 30 (986)    & 30 (1014)   & 176 & \textbf{162} & 214 & 237 \\
+\code{comp14} & 51  & 30 (662)    & 30 (590)    & 30 (\textbf{385})   & 30 (792)    & 30 (822)    & 164 & \textbf{137} & 204 & 216 \\
+\code{comp15}$^\dagger$ & 62 & 6 (754) & 27 (610) & 14 (435) & 14 (983)   & 14 (1040)   & 192 & 178 & 232 & 230 \\
+\code{comp16} & 18  & 12 (1082)   & 30 (907)    & 25 (\textbf{644})   & 28 (1464)   & 25 (1402)   & 196 & \textbf{175} & 234 & 259 \\
+\code{comp17} & 56  & 20 (1018)   & 30 (858)    & 29 (\textbf{613})   & 30 (1369)   & 30 (1312)   & 233 & \textbf{214} & 272 & 290 \\
+\code{comp18} & 61  & 30 (308)    & 30 (295)    & 29 (\textbf{238})   & 30 (303)    & 30 (292)    & 156 & \textbf{154} & 194 & 190 \\
+\code{comp19} & 57  & 17 (835)    & 29 (635)    & 16 (\textbf{464})   & 26 (1140)   & 25 (1157)   & 206 & \textbf{194} & 249 & 248 \\
+\code{comp20} & 4   & 6 (2382)    & 24 (1972)   & 9 (\textbf{1515})   & 14 (3176)   & 16 (3185)   & 302 & \textbf{250} & 298 & 358 \\
+\code{comp21} & 74  & 12 (930)    & 28 (810)    & 19 (\textbf{672})   & 22 (1215)   & 22 (1314)   & 280 & \textbf{258} & 316 & 334 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{fig5_per_instance_profile.pdf}
+\caption{Perilaku per instansi pada seluruh masalah tolok ukur unik ($N=20$; \code{Standard SA}=\code{Simulated\_Annealing}, \code{GA+ELS}=\code{GA\_ELS}). (a) Tahap~E (500k DSATUR): perbaikan median SCV oleh \code{Targeted\_SA} atas \code{Pure\_ELS} ($20/20$ signifikan Holm) dan \code{Simulated\_Annealing} ($15/20$ signifikan Holm; tanda bintang menandai $p_{\mathrm{Holm}}\le 0{,}05$). (b) Laju kelayakan Tahap~D (200k Awal-Acak) pada seluruh instansi unik dengan setidaknya satu \emph{arm} di bawah $100\%$ kelayakan; \code{comp05} tetap $0/30$ pada semua \emph{arm} tanpa DSATUR.}
+\label{fig5:perinst}
+\end{figure*}
+
+\section{Pembahasan}
+\label{sec:discussion}
+
+\subsection{Mengapa Penargetan Pelanggaran Bersifat Kausal}
+Begitu kelayakan kendala kaku tercapai ($\mathcal{K}_{\mathrm{hard}}=\emptyset$), langkah tanpa penargetan mengambil sampel secara seragam di antara seluruh $|\mathcal{E}|$ kuliah---yang sebagian besar mengusik mata kuliah yang sudah terpenuhi. Pada diagnostik interaktif 400-langkah terhadap jadwal layak \code{comp01} dari \code{GA\_ELS\_Random} ($\mathrm{SCV}=231$, $|\mathcal{K}_{\mathrm{soft}}|=144/160$), langkah acak hanya menemukan $1/400$ penugasan ulang yang membaik dan $0/400$ pertukaran yang membaik, dibandingkan $4/400$ pertukaran terarah yang membaik. Pengumpulan terarah memusatkan pencarian pada kuliah yang melanggar (perlu dicatat $\mathcal{K}_{\mathrm{soft}}$ pada Algoritma~\ref{alg:els} tidak memasukkan kapasitas ruang, sejalan dengan rerata kapasitas Tahap~E $6{,}39$ [\code{Targeted\_SA}] vs.\ $6{,}59$ [\code{Simulated\_Annealing}]), menjelaskan pemisahan kelayakan $10/10$ vs.\ $0/10$ pada \code{comp07} (melalui $\mathcal{K}_{\mathrm{hard}}$) serta, bersama rancangan operator SA $50/50$ vs.\ $70/30$, keunggulan \code{Targeted\_SA} sebanyak 18/20 pada Tahap~A dan 15/20--17/20 pada Tahap~C--E atas \code{Simulated\_Annealing}.
+
+\subsection{Mengapa APC Keragaman Hamming Linier Tidak Menunjukkan Hasil Terukur di 50k}
+Di seluruh rentang $[0{,}40;\,0{,}95]\times[0{,}01;\,0{,}10]$, APC linier tidak pernah secara konsisten mengungguli laju statis ($P_c=0{,}80, P_m=0{,}05$) pada 50k maupun ablasi, dan hanya berselisih $0{,}6\%$ ($256{,}0$ vs.\ $254{,}5$) dari kontrol sebaris $P_c=0{,}70, P_m=0{,}05$ pada \code{comp01} yang dipadankan dekat rerata aktual $P_c=0{,}684$. Dua mekanisme menjelaskan hal ini: tekanan seleksi dan ELS ($\approx 88{,}7\%$ evaluasi) mengalahkan pengaruh pergeseran kecil pindah silang/mutasi, sementara jarak Hamming genotipe pada slot gabungan mencampuradukkan pertukaran ruang dengan konflik struktural~\cite{sakal2023genotype}. Pengendali adaptif karenanya wajib diuji terhadap kontrol statis berpadanan rerata~\cite{lacerda2021systematic}.
+
+\subsection{Beban Pembungkus GA vs.\ Pemulihan Kelayakan DSATUR}
+Pindah silang dua titik pada $(t_e|\mathcal{R}|+r_e)$ merusak konsistensi ruang/dosen antarinduk: dibibiti 50 jadwal layak DSATUR (median SCV $748{,}0$) di Tahap~B, \code{Canonical\_GA} menghabiskan 49.950 evaluasi dan berakhir tetap pada $748{,}0$. Dalam \code{GA\_ELS}/\code{HAGA}, penggunaan Fase~1 ($70\%$ dari $B_{\max}$) untuk pembaruan GA 48-keturunan ($\approx 16{,}1\%$ Fase~1) serta penurunan ELS 50-langkah yang dangkal memfragmentasi kedalaman lintasan sebelum intensifikasi $30\%$ di Fase~2 dimulai, menyebabkan tingginya kelebihan kapasitas Tahap~A ($57\%$ vs.\ $29$--$35\%$) dan defisit Tahap~E ($254{,}5$ vs.\ $241{,}0$ dan $185{,}0$). Sebaliknya, pembibitan DSATUR bersama melewati jebakan \code{comp05}/\code{comp12} dan menekan porsi kapasitas Tahap~B bagi \emph{arm} ELS/GA+ELS menjadi $3{,}6\%$--$3{,}8\%$ ($3{,}1\%$ \code{Canonical\_GA}, vs.\ $11{,}5\%$--$13{,}4\%$ pada SA hangat).
+
+\subsection{Mekanisme Titik Silang Rezim Anggaran pada Pendinginan Tetap}
+Titik silang antara \code{Pure\_ELS} (50k DS) dan \code{Targeted\_SA} (200k--500k) berasal langsung dari pendinginan tetap. Dimulai pada $b_0=50$ (DSATUR) atau $b_0=1$ (RS), $T(b)=\max(T_{\min}, T_0 \cdot 0{,}995^{\lfloor (b-b_0-1)/50 \rfloor})$ untuk $b>b_0$ mencapai $T_{\min}=0{,}001$ setelah
+\begin{equation}
+\label{eq:ecool}
+B_{\mathrm{cool}} = b_0 + 50\left\lceil \frac{\ln(0{,}001/100)}{\ln(0{,}995)} \right\rceil = 114.900\text{ evaluasi}
+\end{equation}
+($114.851$ RS). Karena $T_0=100 \ll W_{\mathrm{hard}}=100.000$ dan $\mathrm{SCV}\le 19.987$, langkah yang menaikkan $\mathrm{HCV}$ menghasilkan $\Delta F\ge 80.013$ (dijepit pada $\exp(-50)\approx 1{,}9\times 10^{-22}$). \code{Targeted\_SA} tidak pernah mendaki penghalang konflik kaku; keunggulan kelayakan awal-acaknya ($90{,}3\%$ vs.\ $70{,}3\%$) semata-mata bersumber dari penjelajahan dataran netral $\Delta\mathrm{HCV}=0$ / naik-$\mathrm{SCV}$ sebelum mendatar pada $569/630$ di Tahap~A dan~D. Pada $50\text{k}$, $T\approx 0{,}67$ masih menerima langkah lunak menaik sementara \code{Pure\_ELS} ($F'<F$) turun lebih cepat (Gambar~\ref{fig3:scaling}(b--c)); di atas $114{,}9\text{k}$, SA mempertahankan jelajah dataran $\Delta F\le 0$ saat ELS stagnan---memungkinkan \code{Simulated\_Annealing} tanpa penargetan ($206{,}0$) melewati \code{Pure\_ELS} ($241{,}0$) pada 18/20 instansi di 500k.
+
+\subsection{Penjelasan Kesenjangan $3{,}4\times$ terhadap Metode Mutakhir}
+Pada 500k DSATUR, \code{Targeted\_SA} mempersempit Rasio BK-nya dari $14{,}0\times$ (50k) dan $4{,}4\times$ (200k) menjadi $3{,}4\times$ (500k), namun masih tertinggal dari pemecah khusus ITC~2007~\cite{muller2009itc2007,lu2010adaptive,bellio2016feature,song2021competition,ceschia2026revisiting} karena tiga faktor: (1) penugasan ulang/pertukaran satu kuliah bebas tanpa rantai Kempe maupun pencocokan ruang bipartit; (2) Gambar~\ref{fig4:scv}(c) menelusuri $62{,}0\%$ sisa SCV ke \emph{kekompakan kurikulum}, yang menuntut pergeseran terkoordinasi pada hari--kurikulum; dan (3) evaluasi Python ($0{,}290\text{ ms}$ di \code{comp07}) membatasi 500k eksekusi ke $225{,}6\text{ s}$, sedangkan pemecah terkompilasi menjalankan jutaan evaluasi delta~\cite{bellio2016feature,song2021competition}.
+
+\section{Ancaman terhadap Validitas}
+\label{sec:threats}
+
+\textbf{Validitas konstruk.} Kelebihan kapasitas ruang bersifat lunak ($+1$/mahasiswa) dan hari kurikulum tunggal dikenai $+2$, diverifikasi terhadap acuan ITC~2007 Müller~\cite{muller2009itc2007}; studi yang memaksakan kapasitas ruang sebagai kendala kaku tidak dapat dibandingkan langsung. Bobot $W_{\mathrm{hard}}=100.000$ mendominasi~\eqref{eq:scv_bound} ($\le 19.987$) pada seluruh 21 instansi.
+
+\textbf{Validitas internal.} Paritas menghitung jumlah evaluasi alih-alih waktu eksekusi; pemfaktoran ulang evaluator menggeser urutan himpunan konflik antara \code{ablation-final-101} pra-optimasi (8/10 \code{comp07} untuk \code{HAGA}) dan Tahap~A (30/30), sedangkan \emph{arm} berpasangan berbagi kode dan \emph{seed} identik per tahap. Empat batasan berlaku: (i) \code{Targeted\_SA} vs.\ \code{Simulated\_Annealing} memasangkan langkah $50/50$ dengan pengembalian terhadap $70/30$ pasangan berbeda (\code{GA\_ELS} vs.\ \code{GA\_ELS\_Random} mengisolasi penargetan pelanggaran secara eksak); (ii) DSATUR memberi \emph{arm} lintasan $\arg\min$ kolam sedangkan \emph{arm} GA menyimpan seluruh 50 jadwal; (iii) pendinginan tetap ($B_{\mathrm{cool}}=114.900$) membiarkan 50k tetap hangat ($\alpha(B_{\max})$ berskala anggaran dapat menggeser peringkat 50k); dan (iv) Statis $P_c=0{,}70$ (dicatat sebelum pemfaktoran ulang evaluator bersama \code{ablation-final-101}), pengukuran waktu per evaluasi, dan uji 400-langkah merupakan pengujian sebaris pada \code{comp01}, serta \code{HAGA} dihentikan pada 50k.
+
+\textbf{Validitas eksternal.} Anggaran Python hingga 500k tidak sepadan langsung dengan entri C++/Java berbasis batas waktu CPU~\cite{bellio2016feature,song2021competition}. Kegagalan awal-acak pada \code{comp05} ($0/30$) dan kelayakan jarang pada \code{comp12} menunjukkan jadwal padat memerlukan pembibitan konstruktif. \code{Discrete\_PSO}~\cite{shami2022particle} murni berperan sebagai batas bawah non-LS, bukan PSO memetik/perbaikan.
+
+\textbf{Validitas kesimpulan.} Mengikuti Dem\v{s}ar~\cite{demsar2006statistical}, \emph{seed} dipasangkan di dalam tiap instansi tanpa penggabungan lintas instansi; duplikat \code{comp15} dikeluarkan ($N=20$ uji peringkat/Wilcoxon; $N=19$ DS / $N=18$ RS untuk rasio $\mathrm{BK}{>}0$), sedangkan \code{SCV (Pool)} dan \code{SCV (Inst.)} merangkum seluruh 21 baris ($20$ layak pada Tahap~A/D). Kelayakan Tahap~A/D yang beragam ($59{,}0\%$--$90{,}3\%$) menimbulkan bias kesintasan SCV kondisional sehingga peringkat serta tahap DSATUR ber-kelayakan penuh tetap menjadi penentu. Penyertaan kontrol $0\%$ layak pada Tahap~A (\code{Canonical\_GA}, \code{Discrete\_PSO}; $k=7$) memperlebar $\text{CD}_{0{,}05}$ menjadi $2{,}015$. Seluruh tabel diregenerasi secara deterministik melalui \code{scripts/final\_stats.py} dari arsip JSON/CSV/Parquet.
+
+\section{Kesimpulan}
+\label{sec:conclusion}
+Pembongkaran GA adaptif hibrida pada 15.750 eksekusi utama dan 230 kontrol mengungkap bagaimana penggabungan komponen serta pengujian anggaran tunggal menyesatkan atribusi efektivitas: (1) pada anggaran 50k dan kontrol \code{comp01}, APC keragaman Hamming linier tidak menambah keunggulan terbedakan atas laju statis; (2) penargetan pelanggaran menggerakkan kelayakan ($10/10$ vs.\ $0/10$ pada \code{comp07}) serta kualitas lunak, sedangkan pembungkus GA 70/30 menimbulkan SCV kondisional lebih tinggi daripada \code{Pure\_ELS} pada setiap rezim dan tertinggal dari \code{Targeted\_SA} pada Tahap~A serta anggaran 200k--500k (hanya mengungguli \code{Targeted\_SA} di \emph{warm-start} 50k sebelum pendinginan selesai, meski berkelayakan awal-acak lebih tinggi daripada \code{Pure\_ELS}); (3) DSATUR terhitung-anggaran menaikkan kelayakan dari $0{,}0$--$90{,}3\%$ menjadi $100{,}0\%$ pada seluruh enam \emph{arm} yang diuji dengan DSATUR; dan (4) pendinginan tetap (horizon $114.900$ evaluasi) memicu titik silang saat \code{Pure\_ELS} rakus menyapu bersih 20/20 pada \emph{warm-start} 50k (peringkat rerata $1{,}000$) sementara \code{Targeted\_SA} memimpin pada \emph{warm-start} 200k ($1{,}100$, Rasio BK $4{,}4\times$) dan menyapu bersih 20/20 pada 500k ($1{,}000$, SCV $185{,}0$, $3{,}4\times$). Pemaduan DSATUR dan \code{Targeted\_SA} dengan langkah rantai Kempe~\cite{lu2010adaptive,ceschia2026revisiting} serta evaluasi delta terkompilasi menjadi arah tepat untuk mengatasi hambatan kekompakan $62\%$.
+
+\section*{Pendanaan}
+\pending{pernyataan pendanaan}
+
+\section*{Konflik Kepentingan}
+Para penulis menyatakan tidak terdapat konflik kepentingan.
+
+\section*{Ketersediaan Data}
+Manifes SHA-256, arsip eksekusi JSON, CSV, dan Apache Parquet ZSTD, alur statistik, serta skrip gambar akan dibuka saat naskah diterima (\pending{DOI arsip / URL repositori}).
+
+\bibliographystyle{IEEEtran}
+\bibliography{refs}
+
+\end{document}
