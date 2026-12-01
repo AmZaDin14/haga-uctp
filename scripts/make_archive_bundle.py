@@ -75,9 +75,15 @@ CODE_FILES: tuple[str, ...] = (
     "src/experiment_store.py", "src/fuzzy_controller.py", "src/haga.py", "src/loader.py",
     "src/problem.py", "src/pure_els.py", "src/pso.py", "src/runner.py", "src/sa.py",
     "src/saga.py", "src/stats.py", "src/synthetic_generator.py", "src/validator.py",
-    "scripts/aggregate_batches.py", "scripts/final_stats.py", "scripts/make_nemenyi_plot.py",
-    "scripts/make_paper_figures.py", "scripts/pilot_report.py", "scripts/run_benchmark_suite.py",
-    "scripts/run_sensitivity.py",
+    "scripts/aggregate_batches.py", "scripts/final_stats.py", "scripts/make_archive_bundle.py",
+    "scripts/make_nemenyi_plot.py", "scripts/make_paper_figures.py", "scripts/make_submission_docx.py",
+    "scripts/pilot_report.py", "scripts/run_benchmark_suite.py", "scripts/run_sensitivity.py",
+)
+
+# Manuscript-side inputs of the figure and submission pipeline.
+MANUSCRIPT_FILES: tuple[str, ...] = (
+    "drafts/refs.bib",
+    "drafts/refs.csl",
 )
 
 FIGURE_FILES: tuple[str, ...] = tuple(
@@ -190,6 +196,11 @@ def collect(include_runs: bool) -> tuple[list[Entry], dict[str, dict[str, Any]]]
         source = ROOT / relative
         if source.is_file():
             entries.append(Entry(source, f"code/{relative}", "code"))
+
+    for relative in MANUSCRIPT_FILES:
+        source = ROOT / relative
+        if source.is_file():
+            entries.append(Entry(source, f"manuscript/{Path(relative).name}", "manuscript"))
 
     for path in sorted(DATA_DIR.glob("*.ctt")):
         entries.append(Entry(path, f"data/{path.name}", "data"))
@@ -346,6 +357,8 @@ def render_readme(inventory: list[dict[str, Any]], files: list[dict[str, Any]],
         ("code/", "code", "the exact solver, runner and statistics sources that produced the runs", None),
         ("data/", "data", "the 21 ITC 2007 CB-CTT benchmark instances as used, with their SHA-256 hashes", None),
         ("figures/", "figure", "the five vector figures of the manuscript", None),
+        ("manuscript/", "manuscript", "the bibliography and citation style used by the paper", None),
+        ("manuscript/", "manuscript", "the bibliography and citation style used by the paper", None),
     ):
         value = bytes_override if bytes_override is not None else totals.get(category, 0)
         lines.append(f"| `{directory}` | {description} | {size(value)} |")
